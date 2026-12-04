@@ -1,0 +1,153 @@
+# Architecture
+
+This document describes the design. Nothing here is built yet. When code and this
+document disagree, fix one of them in the same pull request.
+
+## The idea in one paragraph
+
+The agent is the brain. Breakwater is everything around it: the sandbox, the
+tools, the rules, the case file and the autonomy setting. Breakwater never asks
+the agent to be careful. It makes careless steps impossible or visible.
+
+## Two ways to run it
+
+| Mode | How it works | What it guarantees |
+| --- | --- | --- |
+| Plugin mode | You add the Breakwater MCP server to your own agent. | Rules apply to calls that go through Breakwater. The agent keeps its own shell and tools, so it can go around them. |
+| Harness mode | Breakwater starts the agent in a container. The agent's only network route is the Breakwater MCP server. | Every action goes through Breakwater, so every rule applies. |
+
+Benchmark results are only reported for harness mode.
+
+## Components
+
+```
+            you (CLI, config, approvals, stop switch)
+                              |
+   +--------------------------v---------------------------+
+   |                      Breakwater                       |
+   |                                                       |
+   |  agent adapters ---> MCP server ---> policy engine    |
+   |  (Claude Code,          |                 |           |
+   |   Codex, Hermes)        |           evidence rules     |
+   |                         v                 |           |
+   |                   tool adapters <---------+           |
+   |                         |                             |
+   |                     case file  (append-only)          |
+   +-------------------------|-----------------------------+
+                             v
+          sandboxed tool runs, replay data, lab hosts
+```
+
+1. **Agent adapters.** Start a supported agent in headless mode inside a
+   container, connect it to the MCP server, and give it the playbook for the task.
+   One adapter per agent.
+2. **MCP server.** The only interface the agent sees in harness mode. It lists the
+   tools that the current autonomy level and scope allow.
+3. **Tool adapters.** One adapter per program or API. An adapter declares the
+   program and its pinned version, an input schema, an output parser, a risk label,
+   and, for changes, how to undo them. Adding a tool means adding one adapter.
+4. **Policy engine.** Decides for every call: allow, ask a human, or deny. It uses
+   the autonomy level, the risk label, the scope and the evidence rules.
+5. **Evidence rules.** The analyst's discipline, enforced in code. See below.
+6. **Case file.** Records every query, result summary, finding, decision, approval,
+   action and undo step. See below.
+7. **Sandbox.** Containers for the agent and for every tool run. Evidence is
+   mounted read-only. Tools never get write access to original evidence.
+8. **Lab.** A local container network with hosts that the agent may change. Used
+   for response testing and for the arena.
+9. **Evaluation.** Benchmark adapters that run on an existing evaluation framework
+   (Harbor or Inspect, decided in release 0.1). See [BENCHMARKS.md](BENCHMARKS.md).
+
+## Risk labels
+
+Every tool adapter must declare exactly one label.
+
+| Label | Meaning | Examples |
+| --- | --- | --- |
+| `read` | Reads data. Changes nothing. | Query logs, run Hayabusa on a copy, YARA scan |
+| `external` | Sends data off the machine. | Hash lookup on an online service |
+| `reversible` | Changes something that can be undone. | Block an IP, isolate a host, disable an account |
+| `irreversible` | Changes something that cannot be fully undone. | Delete a file, kill a process, wipe a host |
+
+## Autonomy levels
+
+| Label | `observe` | `propose` | `auto` | `full` |
+| --- | --- | --- | --- | --- |
+| `read` | allow | allow | allow | allow |
+| `external` | ask | ask | allow if on the allowlist, else ask | allow |
+| `reversible` | deny | ask | allow if pre-approved, else ask | allow |
+| `irreversible` | deny | ask | ask | allow |
+
+Rules that apply at every level:
+
+- Changes only touch hosts and accounts in the configured scope. Anything else is
+  denied, not asked.
+- Every change is recorded with its undo step before it runs.
+- Evidence rules still apply. Full autonomy removes the human approval step. It
+  does not remove the need for evidence.
+- A stop switch halts the agent and blocks new actions immediately.
+- Breakwater may lower its own autonomy level, for example after a rule violation.
+  Only a human can raise it.
+
+## Evidence rules
+
+| Rule | What the code enforces |
+| --- | --- |
+| R1 Coverage | An empty result also reports whether the data source covers that host and time window. The case file cannot record "nothing found" without that check. |
+| R2 Asymmetric verdicts | Dismissing an alert needs more cited evidence than escalating it. |
+| R3 Evidence before action | An action against a host, account or address needs case-file evidence about that same target. |
+| R4 Closure sweep | Closing a case needs checks beyond the triggering alert, guided by a MITRE ATT&CK tactic checklist. |
+| R5 Independent review | Proposed verdicts and actions go to a challenger in a separate context. A judge settles disagreements. Requires harness mode. |
+| R6 Untrusted content | Log fields come back as parsed, typed values by default. Raw text needs an explicit call, and that call is recorded. |
+
+Where the rules come from:
+
+- R1, R2 and R5 follow the failure analysis and the AIDA workflow in
+  "From Investigation Failures to Reliable SOC Agents" (arXiv 2610.10608).
+- R3 follows OpenSec's evidence-gated action rate (arXiv 2601.21083).
+- R6 follows the injection results in "Poisoning the Watchtower"
+  (arXiv 2605.24421) and the control-flow separation idea in CaMeL
+  (arXiv 2503.18813). R6 reduces exposure. It does not make injection impossible,
+  and we measure it instead of assuming it works.
+
+## Case file
+
+- One case file per investigation, stored as JSON Lines.
+- Append-only. Each entry includes the hash of the previous entry, so later edits
+  are detectable.
+- Entries reference events by ID and store parsed fields. They never store quoted
+  free text from logs, because a challenger or judge reads the same file.
+- The final report is generated from the case file. Every conclusion links to the
+  entries behind it.
+
+## Packs
+
+A pack bundles tool adapters, playbooks and benchmark adapters for one kind of
+work. All packs share the core above.
+
+| Pack | Example tools | Benchmarks |
+| --- | --- | --- |
+| Investigation and hunting | Replay store, Hayabusa, Chainsaw, Sigma | Cyber Defense Benchmark, ExCyTIn-Bench |
+| Response | Lab firewall, host isolation, account control | OpenSec-style scenarios |
+| Detection engineering | Sigma, pySigma | CTI-REALM |
+| Forensics and incident response | Volatility 3, Velociraptor, YARA, capa | SecRespond, Sec-ACE defense |
+| Network | Zeek, Suricata, tshark | SOCBench-style scenarios |
+| Posture | CBOMkit, cbomkit-theia, sonar-cryptography | Own scenarios against NIST IR 8547 |
+| Arena | T3MP3ST, Atomic Red Team, Caldera (attack side) | Own red-versus-blue scoring |
+
+## Planned repository layout
+
+Directories are created when their first code lands.
+
+```
+src/breakwater/
+  core/         policy engine, evidence rules, case file, scope, autonomy
+  mcp/          MCP server
+  agents/       agent adapters
+  tools/        tool adapters, one file per tool
+  packs/        playbooks and pack configuration
+  eval/         benchmark adapters and scoring
+lab/            container definitions for the lab and the arena
+tests/
+docs/
+```

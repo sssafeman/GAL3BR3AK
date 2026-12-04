@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Downloaded benchmark data and run output (never committed, see docs/BENCHMARKS.md)
+data/
+datasets/
+runs/
+cases/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
