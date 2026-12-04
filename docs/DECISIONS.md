@@ -68,8 +68,17 @@ Brand Database or the Norwegian register (Patentstyret). The only record found
 anywhere was an expired 2006 UK mark for textiles. No security product uses the
 name. The names are free on PyPI and npm, and as a GitHub organisation.
 
-Identifiers use lowercase `g4l3br34k`: the GitHub organisation, the repository,
-the Python package and the command. Prose uses G4L3BR34K.
+Identifiers use lowercase `g4l3br34k`: the repository, the Python package and the
+command. Prose uses G4L3BR34K.
+
+## D12 Repository stays on the founder's personal account (2026-12-04)
+
+A GitHub organisation adds finer access roles and lets conduct reports reach the
+maintainers directly. The project does not need either yet. Collaborators can
+still push to a personal-account repository. Conduct reports go to GitHub until
+then. Move the repository to an organisation named `g4l3br34k` when the project
+needs maintainer roles or private conduct reports. A transfer keeps the history
+and redirects old links.
 
 ## Open decisions
 
