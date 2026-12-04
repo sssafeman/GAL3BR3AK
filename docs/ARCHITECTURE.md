@@ -5,16 +5,16 @@ document disagree, fix one of them in the same pull request.
 
 ## The idea in one paragraph
 
-The agent is the brain. Breakwater is everything around it: the sandbox, the
-tools, the rules, the case file and the autonomy setting. Breakwater never asks
+The agent is the brain. G4L3BR34K is everything around it: the sandbox, the
+tools, the rules, the case file and the autonomy setting. G4L3BR34K never asks
 the agent to be careful. It makes careless steps impossible or visible.
 
 ## Two ways to run it
 
 | Mode | How it works | What it guarantees |
 | --- | --- | --- |
-| Plugin mode | You add the Breakwater MCP server to your own agent. | Rules apply to calls that go through Breakwater. The agent keeps its own shell and tools, so it can go around them. |
-| Harness mode | Breakwater starts the agent in a container. The agent's only network route is the Breakwater MCP server. | Every action goes through Breakwater, so every rule applies. |
+| Plugin mode | You add the G4L3BR34K MCP server to your own agent. | Rules apply to calls that go through G4L3BR34K. The agent keeps its own shell and tools, so it can go around them. |
+| Harness mode | G4L3BR34K starts the agent in a container. The agent's only network route is the G4L3BR34K MCP server. | Every action goes through G4L3BR34K, so every rule applies. |
 
 Benchmark results are only reported for harness mode.
 
@@ -24,7 +24,7 @@ Benchmark results are only reported for harness mode.
             you (CLI, config, approvals, stop switch)
                               |
    +--------------------------v---------------------------+
-   |                      Breakwater                       |
+   |                      G4L3BR34K                       |
    |                                                       |
    |  agent adapters ---> MCP server ---> policy engine    |
    |  (Claude Code,          |                 |           |
@@ -86,7 +86,7 @@ Rules that apply at every level:
 - Evidence rules still apply. Full autonomy removes the human approval step. It
   does not remove the need for evidence.
 - A stop switch halts the agent and blocks new actions immediately.
-- Breakwater may lower its own autonomy level, for example after a rule violation.
+- G4L3BR34K may lower its own autonomy level, for example after a rule violation.
   Only a human can raise it.
 
 ## Evidence rules
@@ -140,7 +140,7 @@ work. All packs share the core above.
 Directories are created when their first code lands.
 
 ```
-src/breakwater/
+src/g4l3br34k/
   core/         policy engine, evidence rules, case file, scope, autonomy
   mcp/          MCP server
   agents/       agent adapters

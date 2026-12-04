@@ -1,6 +1,6 @@
-# Contributing to Breakwater
+# Contributing to G4L3BR34K
 
-Thanks for helping. Breakwater is early, so there is room to own a whole area.
+Thanks for helping. G4L3BR34K is early, so there is room to own a whole area.
 
 ## Ways to help
 
