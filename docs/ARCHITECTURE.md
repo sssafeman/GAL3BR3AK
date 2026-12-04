@@ -142,6 +142,7 @@ Directories are created when their first code lands.
 ```
 src/g4l3br34k/
   core/         policy engine, evidence rules, case file, scope, autonomy
+  replay/       replay store for recorded telemetry
   mcp/          MCP server
   agents/       agent adapters
   tools/        tool adapters, one file per tool
