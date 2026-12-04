@@ -63,3 +63,7 @@ side runs only in the isolated lab.
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
   Cyber Defense Benchmark sample on both.
+- PyPI distribution name. The name `breakwater` is taken by an unrelated coastal
+  engineering package (one release, 2020). The repository, the command and the
+  import name stay `breakwater`. Decide the distribution name before the first
+  PyPI release. Until then, install from Git or the container image.
