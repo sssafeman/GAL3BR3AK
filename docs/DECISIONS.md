@@ -80,6 +80,20 @@ then. Move the repository to an organisation named `g4l3br34k` when the project
 needs maintainer roles or private conduct reports. A transfer keeps the history
 and redirects old links.
 
+## D13 Evidence rules R1 and R2 are pure functions in core (2026-12-05)
+
+R1 and R2 live in `core/rules.py` as pure functions with no input or output. The
+MCP layer will call them and record each result in the case file. R1 accepts any
+object with a coverage `status`, so core does not depend on the replay store.
+
+Default R2 thresholds: escalating needs one positive citation. Dismissing needs
+three citations, and at least one of them must be a covered negative result. A
+citation with outcome `unknown` never counts as evidence. Each citation counts
+once. Thresholds that would make dismissing as easy as escalating are rejected.
+
+These defaults are a starting point. Tune them only on training data, never on a
+benchmark test split.
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
