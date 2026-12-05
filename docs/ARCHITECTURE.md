@@ -1,7 +1,8 @@
 # Architecture
 
-This document describes the design. Nothing here is built yet. When code and this
-document disagree, fix one of them in the same pull request.
+This document describes the design. Built so far: risk labels, the policy engine,
+the autonomy controller, the case file and the replay store. The rest is not built
+yet. When code and this document disagree, fix one of them in the same pull request.
 
 ## The idea in one paragraph
 
