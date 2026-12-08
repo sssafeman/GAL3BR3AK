@@ -11,6 +11,7 @@ CLI or an approval prompt. The agent-facing MCP layer must never construct one.
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 
 from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
@@ -20,8 +21,16 @@ def normalise_target(target: str) -> str:
     """Strip surrounding whitespace and lower-case a target.
 
     Raise:
-        ValueError: if the target is empty after stripping.
+        TypeError: if the target is not an exact string.
+        ValueError: if the target contains a control character or is empty after
+            stripping.
     """
+    if type(target) is not str:
+        raise TypeError("target must be a string")
+    for character in target:
+        category = unicodedata.category(character)
+        if category.startswith("C") or category in ("Zl", "Zp"):
+            raise ValueError("target contains a control character")
     normalised = target.strip().lower()
     if not normalised:
         raise ValueError("target cannot be empty")
@@ -35,11 +44,12 @@ class Scope:
     targets: frozenset[str]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.targets, (set, frozenset)):
+        if type(self.targets) not in (set, frozenset):
             raise TypeError("scope targets must be a set or frozenset")
+        targets = tuple(self.targets)
         normalised: set[str] = set()
-        for target in self.targets:
-            if not isinstance(target, str):
+        for target in targets:
+            if type(target) is not str:
                 raise TypeError("every scope target must be a string")
             normalised.add(normalise_target(target))
         object.__setattr__(self, "targets", frozenset(normalised))
@@ -50,7 +60,11 @@ class Scope:
         return cls(frozenset(normalise_target(target) for target in targets))
 
     def contains(self, target: str) -> bool:
-        """Return True when the normalised target is in this scope."""
+        """Return True when the normalised target is in this scope.
+
+        Raise:
+            TypeError: if the target is not an exact string.
+        """
         try:
             normalised = normalise_target(target)
         except ValueError:
@@ -74,18 +88,19 @@ class CallRequest:
     """True when the external destination is on the allowlist."""
 
     def __post_init__(self) -> None:
-        if not isinstance(self.tool, str):
+        if type(self.tool) is not str:
             raise TypeError("tool must be a string")
         if not self.tool.strip():
             raise ValueError("tool must not be blank")
 
         object.__setattr__(self, "risk", coerce_enum(RiskLabel, self.risk, "risk"))
 
-        if not isinstance(self.targets, (tuple, list)):
+        if type(self.targets) not in (tuple, list):
             raise TypeError("targets must be a tuple or list")
-        if any(not isinstance(target, str) for target in self.targets):
+        targets = tuple(self.targets)
+        if any(type(target) is not str for target in targets):
             raise TypeError("every target must be a string")
-        object.__setattr__(self, "targets", tuple(self.targets))
+        object.__setattr__(self, "targets", targets)
 
         if type(self.preapproved) is not bool:
             raise TypeError("preapproved must be a bool")
@@ -117,6 +132,17 @@ class Verdict:
     decision: Decision
     reason: str
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "decision",
+            coerce_enum(Decision, self.decision, "decision"),
+        )
+        if type(self.reason) is not str:
+            raise TypeError("reason must be a string")
+        if not self.reason.strip():
+            raise ValueError("reason must not be blank")
+
 
 _BASE_DECISIONS: dict[tuple[RiskLabel, AutonomyLevel], Decision] = {
     (RiskLabel.READ, AutonomyLevel.OBSERVE): Decision.ALLOW,
@@ -139,7 +165,18 @@ _BASE_DECISIONS: dict[tuple[RiskLabel, AutonomyLevel], Decision] = {
 
 
 def decide(request: CallRequest, context: PolicyContext, scope: Scope) -> Verdict:
-    """Decide one tool call under the given context and scope."""
+    """Decide one tool call under the given context and scope.
+
+    Raise:
+        TypeError: if request, context or scope is not an exact instance of its
+            class.
+    """
+    if type(request) is not CallRequest:
+        raise TypeError("request must be a CallRequest")
+    if type(context) is not PolicyContext:
+        raise TypeError("context must be a PolicyContext")
+    if type(scope) is not Scope:
+        raise TypeError("scope must be a Scope")
     if context.halted:
         return Verdict(Decision.DENY, "the stop switch is on")
 
@@ -148,7 +185,7 @@ def decide(request: CallRequest, context: PolicyContext, scope: Scope) -> Verdic
         try:
             normalised_targets.append(normalise_target(raw_target))
         except ValueError:
-            return Verdict(Decision.DENY, "a target cannot be empty")
+            return Verdict(Decision.DENY, "a target is empty or contains a control character")
 
     if request.risk.is_change:
         if not request.targets:
@@ -193,8 +230,10 @@ def _decide_by_table(request: CallRequest, autonomy: AutonomyLevel) -> Verdict:
             reason = "full autonomy allows external calls"
         elif risk is RiskLabel.REVERSIBLE:
             reason = "full autonomy allows reversible changes"
-        else:
+        elif risk is RiskLabel.IRREVERSIBLE:
             reason = "full autonomy allows irreversible changes"
+        else:
+            return Verdict(Decision.DENY, "the call is denied by the policy table")
         return Verdict(Decision.ALLOW, reason)
 
     if decision is Decision.ASK:
@@ -222,9 +261,9 @@ class HumanApproval:
     """Non-empty reason for the approval."""
 
     def __post_init__(self) -> None:
-        if not isinstance(self.approver, str):
+        if type(self.approver) is not str:
             raise TypeError("approver must be a string")
-        if not isinstance(self.reason, str):
+        if type(self.reason) is not str:
             raise TypeError("reason must be a string")
         if not self.approver.strip():
             raise ValueError("approver must not be blank")
@@ -240,6 +279,26 @@ class AutonomyChange:
     new: AutonomyLevel
     actor: str
     reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "previous",
+            coerce_enum(AutonomyLevel, self.previous, "previous"),
+        )
+        object.__setattr__(
+            self,
+            "new",
+            coerce_enum(AutonomyLevel, self.new, "new"),
+        )
+        if type(self.actor) is not str:
+            raise TypeError("actor must be a string")
+        if type(self.reason) is not str:
+            raise TypeError("reason must be a string")
+        if not self.actor.strip():
+            raise ValueError("actor must not be blank")
+        if not self.reason.strip():
+            raise ValueError("reason must not be blank")
 
 
 class AutonomyController:
@@ -275,7 +334,7 @@ class AutonomyController:
     def lower(self, to: AutonomyLevel, reason: str) -> None:
         """Lower the autonomy level. The system may always do this."""
         to = coerce_enum(AutonomyLevel, to, "to")
-        if not isinstance(reason, str):
+        if type(reason) is not str:
             raise TypeError("reason must be a string")
         if not reason.strip():
             raise ValueError("reason must not be blank")
@@ -288,7 +347,7 @@ class AutonomyController:
     def raise_to(self, to: AutonomyLevel, approval: HumanApproval) -> None:
         """Raise the autonomy level. Only a human may do this."""
         to = coerce_enum(AutonomyLevel, to, "to")
-        if not isinstance(approval, HumanApproval):
+        if type(approval) is not HumanApproval:
             raise TypeError("raising autonomy needs a HumanApproval")
         if to.rank <= self._level.rank:
             raise ValueError("use lower to keep or lower autonomy")
@@ -296,7 +355,7 @@ class AutonomyController:
 
     def halt(self, reason: str) -> None:
         """Turn on the stop switch. The first reason is kept."""
-        if not isinstance(reason, str):
+        if type(reason) is not str:
             raise TypeError("reason must be a string")
         if not reason.strip():
             raise ValueError("reason must not be blank")
@@ -307,7 +366,7 @@ class AutonomyController:
 
     def resume(self, approval: HumanApproval) -> None:
         """Clear the stop switch after a human approval."""
-        if not isinstance(approval, HumanApproval):
+        if type(approval) is not HumanApproval:
             raise TypeError("resuming needs a HumanApproval")
         self._halted = False
         self._halt_reason = None

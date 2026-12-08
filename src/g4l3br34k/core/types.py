@@ -19,6 +19,8 @@ def coerce_enum[E: StrEnum](enum_cls: type[E], value: object, name: str) -> E:
     """
     if not (isinstance(enum_cls, type) and issubclass(enum_cls, StrEnum)):
         raise TypeError("enum_cls must be a StrEnum subclass")
+    if not enum_cls.__members__:
+        raise TypeError("enum_cls must have at least one member")
     if type(name) is not str:
         raise TypeError("name must be a string")
     if not name.strip():

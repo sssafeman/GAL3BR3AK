@@ -1,5 +1,6 @@
 """The string values are a public contract (docs/ARCHITECTURE.md)."""
 
+from enum import StrEnum
 from unittest import mock
 
 import pytest
@@ -107,3 +108,52 @@ def test_coerce_enum_type_error_names_the_field() -> None:
     with pytest.raises(TypeError) as excinfo:
         coerce_enum(RiskLabel, mock.ANY, "autonomy")
     assert "autonomy" in str(excinfo.value)
+
+
+class EmptyEnum(StrEnum):
+    """A StrEnum with no members."""
+
+
+@pytest.mark.parametrize("enum_cls", [str, int])
+def test_coerce_enum_rejects_non_str_enum_classes(enum_cls: type[object]) -> None:
+    with pytest.raises(TypeError):
+        coerce_enum(enum_cls, "read", "risk")
+
+
+@pytest.mark.parametrize("enum_cls", [StrEnum, EmptyEnum])
+def test_coerce_enum_rejects_enum_classes_without_members(
+    enum_cls: type[StrEnum],
+) -> None:
+    with pytest.raises(TypeError, match="enum_cls must have at least one member"):
+        coerce_enum(enum_cls, "read", "risk")
+
+
+@pytest.mark.parametrize("name", [None, 1, b"risk", StrSubclass("risk")])
+def test_coerce_enum_rejects_non_string_names(name: object) -> None:
+    with pytest.raises(TypeError):
+        coerce_enum(RiskLabel, "read", name)
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_coerce_enum_rejects_blank_names(name: str) -> None:
+    with pytest.raises(ValueError):
+        coerce_enum(RiskLabel, "read", name)
+
+
+def test_coerce_enum_value_error_lists_allowed_values() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        coerce_enum(RiskLabel, "READ", "risk")
+    message = str(excinfo.value)
+    assert "must be one of" in message
+    for value in ("read", "external", "reversible", "irreversible"):
+        assert repr(value) in message
+
+
+def test_coerce_enum_accepts_decision() -> None:
+    assert coerce_enum(Decision, "allow", "decision") is Decision.ALLOW
+    assert coerce_enum(Decision, Decision.DENY, "decision") is Decision.DENY
+
+
+def test_coerce_enum_rejects_wrong_decision_value() -> None:
+    with pytest.raises(ValueError):
+        coerce_enum(Decision, "read", "decision")
