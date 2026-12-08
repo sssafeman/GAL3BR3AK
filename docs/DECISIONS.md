@@ -80,6 +80,28 @@ then. Move the repository to an organisation named `g4l3br34k` when the project
 needs maintainer roles or private conduct reports. A transfer keeps the history
 and redirects old links.
 
+## D13 Evidence rules R1 and R2 are pure functions in core (2026-12-05)
+
+R1 and R2 live in `core/rules.py` as pure functions. They do not read or write
+data on their own. The future MCP layer will call them and record each result
+in the case file. R1 accepts a coverage record with an exact string `status`,
+or `None` when no coverage check was made. Core does not depend on the replay
+store.
+
+A citation reference must be a full 64-character lowercase hexadecimal case-file
+entry hash. The rules validate the reference syntax only. They cannot prove that
+the entry exists. The future MCP layer must construct citations only from
+verified, recorded R1 results for the current case. It must not accept references
+or outcomes from agent input.
+
+Default R2 thresholds: escalating needs one positive citation. Dismissing needs
+three citations, and at least one of them must be a covered negative result. A
+citation with outcome `unknown` never counts as evidence. Each citation counts
+once. Thresholds that would make dismissing as easy as escalating are rejected.
+
+These defaults are a starting point. Tune them only on training data, never on a
+benchmark test split.
+
 ## D14 One registry runs every tool call (2026-12-08)
 
 `core/tools.py` holds the tool adapter interface and `ToolRegistry`, the only code
