@@ -8,8 +8,10 @@ analyst, and a case file that records every step. The agent can then investigate
 and respond to attacks on systems you own. Every claim about how well it works
 comes with benchmark numbers you can reproduce.
 
-> **Status: early design. There is no code yet.** The files in this repository
-> describe what we are building and how we work. Start with [ROADMAP.md](ROADMAP.md).
+> **Status: release 0.1 in progress.** The risk labels, policy engine, autonomy
+> controller, case file, replay store and tool registry are built. Two read-only
+> tools query replay events and report coverage. The MCP server, evidence rules
+> and agent adapters are still planned. Start with [ROADMAP.md](ROADMAP.md).
 
 ## Why
 
