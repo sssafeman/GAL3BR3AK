@@ -1,0 +1,735 @@
+"""Tool adapter interface and the only path that runs a tool.
+
+Every tool declares one risk label and one handler. The registry sends every call
+through the policy engine, records the decision before anything runs, records the
+undo step before a reversible action, and records the result afterwards. See
+docs/ARCHITECTURE.md section 4 and D9.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Any
+
+from g4l3br34k.core.casefile import CaseFile, Entry
+from g4l3br34k.core.policy import (
+    AutonomyController,
+    CallRequest,
+    HumanApproval,
+    Scope,
+    decide,
+)
+from g4l3br34k.core.types import Decision, RiskLabel
+
+NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
+"""Lower-case names for tools, parameters and case file kinds."""
+
+_INVALID_NAME_REASON = "tool name must match [a-z][a-z0-9_]{0,63}"
+
+
+class ParamType(StrEnum):
+    """The closed set of argument types that a tool may declare."""
+
+    STRING = "string"
+    INTEGER = "integer"
+    BOOLEAN = "boolean"
+    DATETIME = "datetime"
+    STRING_LIST = "string_list"
+    INTEGER_LIST = "integer_list"
+
+
+@dataclass(frozen=True)
+class Param:
+    """One argument accepted by a tool adapter."""
+
+    name: str
+    type: ParamType
+    description: str
+    required: bool = True
+    max_length: int = 256
+    min_value: int | None = None
+    max_value: int | None = None
+    max_items: int = 100
+    choices: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate every field and coerce the enum value."""
+        object.__setattr__(self, "name", _check_name(self.name, "param name"))
+        object.__setattr__(self, "type", _coerce_param_type(self.type))
+        object.__setattr__(
+            self,
+            "description",
+            _check_text(self.description, "param description"),
+        )
+        if type(self.required) is not bool:
+            raise TypeError("param required must be a bool")
+        _check_int_range(self.max_length, "param max_length", 1, 1024)
+        _check_int_range(self.max_items, "param max_items", 1, 1000)
+
+        param_type = self.type
+        if self.min_value is not None:
+            if type(self.min_value) is not int:
+                raise TypeError("param min_value must be an integer or None")
+            if param_type not in (ParamType.INTEGER, ParamType.INTEGER_LIST):
+                raise ValueError("min_value is only valid for integer params")
+        if self.max_value is not None:
+            if type(self.max_value) is not int:
+                raise TypeError("param max_value must be an integer or None")
+            if param_type not in (ParamType.INTEGER, ParamType.INTEGER_LIST):
+                raise ValueError("max_value is only valid for integer params")
+        if (
+            self.min_value is not None
+            and self.max_value is not None
+            and self.min_value > self.max_value
+        ):
+            raise ValueError("min_value must not be greater than max_value")
+
+        choices = self.choices
+        if choices is not None:
+            if not isinstance(choices, tuple):
+                raise TypeError("choices must be a tuple of strings or None")
+            if not choices:
+                raise ValueError("choices must not be empty")
+            for choice in choices:
+                if type(choice) is not str:
+                    raise TypeError("every choice must be a string")
+                if not choice.strip():
+                    raise ValueError("every choice must not be blank")
+            if param_type is not ParamType.STRING:
+                raise ValueError("choices are only valid for string params")
+
+
+@dataclass(frozen=True)
+class UndoPlan:
+    """How to undo one reversible action."""
+
+    tool: str
+    arguments: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        """Validate the tool name and store a read-only copy of the arguments."""
+        object.__setattr__(self, "tool", _check_name(self.tool, "undo tool name"))
+        object.__setattr__(
+            self,
+            "arguments",
+            _read_only_mapping(self.arguments, "undo arguments"),
+        )
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """Agent-facing data and the parsed record stored in the case file."""
+
+    data: Mapping[str, Any]
+    record: Mapping[str, Any]
+
+    def __post_init__(self) -> None:
+        """Reject non-mappings and store read-only copies."""
+        object.__setattr__(
+            self,
+            "data",
+            _read_only_mapping(self.data, "tool result data"),
+        )
+        object.__setattr__(
+            self,
+            "record",
+            _read_only_mapping(self.record, "tool result record"),
+        )
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """Everything the registry needs to run one tool adapter."""
+
+    name: str
+    version: str
+    risk: RiskLabel
+    description: str
+    params: tuple[Param, ...]
+    handler: Callable[[Mapping[str, Any]], ToolResult]
+    undo: Callable[[Mapping[str, Any]], UndoPlan] | None = None
+    target_param: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the spec and store the parameters as a tuple."""
+        object.__setattr__(self, "name", _check_name(self.name, "tool name"))
+        object.__setattr__(self, "version", _check_text(self.version, "tool version"))
+        object.__setattr__(self, "risk", _coerce_risk(self.risk))
+        object.__setattr__(
+            self,
+            "description",
+            _check_text(self.description, "tool description"),
+        )
+
+        raw_params = self.params
+        if not isinstance(raw_params, (tuple, list)):
+            raise TypeError("params must be a tuple or list of Param objects")
+        params: list[Param] = []
+        for param in raw_params:
+            if type(param) is not Param:
+                raise TypeError("every param must be a Param")
+            params.append(param)
+        names = [param.name for param in params]
+        if len(set(names)) != len(names):
+            raise ValueError("param names must be unique")
+        object.__setattr__(self, "params", tuple(params))
+
+        if not callable(self.handler):
+            raise TypeError("handler must be callable")
+        if self.undo is not None and not callable(self.undo):
+            raise TypeError("undo must be callable or None")
+
+        if self.risk is RiskLabel.REVERSIBLE:
+            if self.undo is None:
+                raise ValueError("a reversible tool must define undo")
+        elif self.undo is not None:
+            raise ValueError("only a reversible tool may define undo")
+
+        target_param = self.target_param
+        if target_param is not None and type(target_param) is not str:
+            raise TypeError("target_param must be a string or None")
+        if self.risk.is_change:
+            if target_param is None:
+                raise ValueError("a change tool must define target_param")
+            matches = [param for param in params if param.name == target_param]
+            if not matches:
+                raise ValueError("target_param must name a declared param")
+            target = matches[0]
+            if target.type not in (ParamType.STRING, ParamType.STRING_LIST):
+                raise ValueError("target_param must name a string or string list param")
+            if not target.required:
+                raise ValueError("target_param must name a required param")
+        elif target_param is not None:
+            raise ValueError("only a change tool may define target_param")
+
+
+class CallStatus(StrEnum):
+    """The result of one registry call."""
+
+    OK = "ok"
+    REJECTED = "rejected"
+    DENIED = "denied"
+    NEEDS_APPROVAL = "needs_approval"
+    ERROR = "error"
+
+
+@dataclass(frozen=True)
+class CallOutcome:
+    """What happened to one tool call and the last entry that it wrote."""
+
+    status: CallStatus
+    tool: str | None
+    reason: str
+    data: Mapping[str, Any] | None
+    entry_hash: str
+
+
+class ToolRegistry:
+    """The only path from an agent tool call to a tool adapter."""
+
+    def __init__(
+        self,
+        *,
+        case_file: CaseFile,
+        controller: AutonomyController,
+        scope: Scope,
+        preapproved: frozenset[str] = frozenset(),
+        allowlisted: frozenset[str] = frozenset(),
+    ) -> None:
+        """Validate the wiring and start with no registered tools."""
+        if not isinstance(case_file, CaseFile):
+            raise TypeError("case_file must be a CaseFile")
+        if type(controller) is not AutonomyController:
+            raise TypeError("controller must be an AutonomyController")
+        if type(scope) is not Scope:
+            raise TypeError("scope must be a Scope")
+        for value, field in (
+            (preapproved, "preapproved"),
+            (allowlisted, "allowlisted"),
+        ):
+            if not isinstance(value, (set, frozenset)):
+                raise TypeError(f"{field} must be a set or frozenset of strings")
+            if any(type(item) is not str for item in value):
+                raise TypeError(f"every {field} entry must be a string")
+
+        self._case_file = case_file
+        self._controller = controller
+        self._scope = scope
+        self._preapproved = frozenset(preapproved)
+        self._allowlisted = frozenset(allowlisted)
+        self._specs: dict[str, ToolSpec] = {}
+
+    def register(self, spec: ToolSpec) -> None:
+        """Register one tool adapter. Names must be unique."""
+        if type(spec) is not ToolSpec:
+            raise TypeError("spec must be a ToolSpec")
+        if spec.name in self._specs:
+            raise ValueError(f"a tool named {spec.name!r} is already registered")
+        self._specs[spec.name] = spec
+
+    def get(self, name: str) -> ToolSpec:
+        """Return a registered spec by name, or raise KeyError."""
+        if type(name) is not str:
+            raise TypeError("name must be a string")
+        if name not in self._specs:
+            raise KeyError(name)
+        return self._specs[name]
+
+    def specs(self) -> tuple[ToolSpec, ...]:
+        """Return every registered spec, sorted by name."""
+        return tuple(self._specs[name] for name in sorted(self._specs))
+
+    def call(
+        self,
+        name: object,
+        arguments: object,
+        *,
+        approval: HumanApproval | None = None,
+    ) -> CallOutcome:
+        """Run one tool call through policy, case file and handler."""
+        if approval is not None and type(approval) is not HumanApproval:
+            raise TypeError("approval must be a HumanApproval or None")
+
+        if type(name) is not str or NAME_PATTERN.fullmatch(name) is None:
+            entry = self._append_rejection(None, _INVALID_NAME_REASON)
+            return CallOutcome(
+                status=CallStatus.REJECTED,
+                tool=None,
+                reason=_INVALID_NAME_REASON,
+                data=None,
+                entry_hash=entry.hash,
+            )
+
+        spec = self._specs.get(name)
+        if spec is None:
+            reason = f"unknown tool {_shown(name)}"
+            entry = self._append_rejection(name, reason)
+            return CallOutcome(
+                status=CallStatus.REJECTED,
+                tool=name,
+                reason=reason,
+                data=None,
+                entry_hash=entry.hash,
+            )
+
+        try:
+            normalised = _normalise_arguments(spec, arguments)
+        except _InvalidArguments as exc:
+            entry = self._append_rejection(name, exc.reason)
+            return CallOutcome(
+                status=CallStatus.REJECTED,
+                tool=name,
+                reason=exc.reason,
+                data=None,
+                entry_hash=entry.hash,
+            )
+
+        request = CallRequest(
+            tool=name,
+            risk=spec.risk,
+            targets=_targets(spec, normalised),
+            preapproved=name in self._preapproved,
+            allowlisted=name in self._allowlisted,
+        )
+        verdict = decide(request, self._controller.context(), self._scope)
+        approved_by = (
+            approval.approver if verdict.decision is Decision.ASK and approval is not None else None
+        )
+
+        try:
+            call_entry = self._case_file.append(
+                "tool_call",
+                {
+                    "tool": name,
+                    "version": spec.version,
+                    "risk": spec.risk.value,
+                    "arguments": _json_safe(normalised),
+                    "decision": _decision_value(verdict.decision),
+                    "reason": verdict.reason,
+                    "approved_by": approved_by,
+                },
+            )
+        except (TypeError, ValueError):
+            reason = "arguments cannot be recorded"
+            entry = self._append_rejection(name, reason)
+            return CallOutcome(
+                status=CallStatus.REJECTED,
+                tool=name,
+                reason=reason,
+                data=None,
+                entry_hash=entry.hash,
+            )
+
+        if verdict.decision is Decision.DENY:
+            return CallOutcome(
+                status=CallStatus.DENIED,
+                tool=name,
+                reason=verdict.reason,
+                data=None,
+                entry_hash=call_entry.hash,
+            )
+        if verdict.decision is Decision.ASK:
+            if approval is None:
+                return CallOutcome(
+                    status=CallStatus.NEEDS_APPROVAL,
+                    tool=name,
+                    reason=verdict.reason,
+                    data=None,
+                    entry_hash=call_entry.hash,
+                )
+        elif verdict.decision is not Decision.ALLOW:
+            return CallOutcome(
+                status=CallStatus.DENIED,
+                tool=name,
+                reason="the policy returned an unsupported decision",
+                data=None,
+                entry_hash=call_entry.hash,
+            )
+
+        args = MappingProxyType(normalised)
+
+        if spec.risk is RiskLabel.REVERSIBLE:
+            try:
+                plan = spec.undo(args)
+            except Exception as exc:
+                return self._record_tool_error(
+                    name,
+                    call_entry.hash,
+                    type(exc).__name__,
+                    "the tool could not build an undo plan",
+                )
+            if type(plan) is not UndoPlan:
+                return self._record_tool_error(
+                    name,
+                    call_entry.hash,
+                    "invalid_undo_plan",
+                    "the undo plan is invalid",
+                )
+            try:
+                self._case_file.append(
+                    "undo_step",
+                    {
+                        "tool": name,
+                        "call": call_entry.hash,
+                        "undo_tool": plan.tool,
+                        "undo_arguments": _json_safe(plan.arguments),
+                    },
+                )
+            except (TypeError, ValueError):
+                return self._record_tool_error(
+                    name,
+                    call_entry.hash,
+                    "unrecordable_undo_plan",
+                    "the undo plan cannot be recorded",
+                )
+
+        try:
+            result = spec.handler(args)
+        except Exception as exc:
+            return self._record_tool_error(
+                name,
+                call_entry.hash,
+                type(exc).__name__,
+                "the tool call failed",
+            )
+        if type(result) is not ToolResult:
+            return self._record_tool_error(
+                name,
+                call_entry.hash,
+                "invalid_result",
+                "the tool returned an invalid result",
+            )
+
+        try:
+            result_entry = self._case_file.append(
+                "tool_result",
+                {
+                    "tool": name,
+                    "call": call_entry.hash,
+                    "status": "ok",
+                    "record": _json_safe(result.record),
+                },
+            )
+        except (TypeError, ValueError):
+            return self._record_tool_error(
+                name,
+                call_entry.hash,
+                "unrecordable_result",
+                "the tool result cannot be recorded",
+            )
+
+        return CallOutcome(
+            status=CallStatus.OK,
+            tool=name,
+            reason="the tool call completed",
+            data=result.data,
+            entry_hash=result_entry.hash,
+        )
+
+    def _append_rejection(self, tool: str | None, reason: str) -> Entry:
+        return self._case_file.append(
+            "tool_call_rejected",
+            {"tool": tool, "reason": reason},
+        )
+
+    def _record_tool_error(
+        self,
+        tool: str,
+        call_hash: str,
+        error: str,
+        reason: str,
+    ) -> CallOutcome:
+        entry = self._case_file.append(
+            "tool_result",
+            {
+                "tool": tool,
+                "call": call_hash,
+                "status": "error",
+                "error": error[:200],
+            },
+        )
+        return CallOutcome(
+            status=CallStatus.ERROR,
+            tool=tool,
+            reason=reason,
+            data=None,
+            entry_hash=entry.hash,
+        )
+
+
+class _InvalidArguments(Exception):
+    """Internal signal that agent-supplied arguments were rejected."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _check_name(value: object, field: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{field} must be a string")
+    if NAME_PATTERN.fullmatch(value) is None:
+        raise ValueError(f"{field} must match {NAME_PATTERN.pattern}")
+    return value
+
+
+def _check_text(value: object, field: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{field} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field} must not be blank")
+    return value
+
+
+def _check_int_range(value: object, field: str, minimum: int, maximum: int) -> int:
+    if type(value) is not int:
+        raise TypeError(f"{field} must be an integer")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{field} must be between {minimum} and {maximum}")
+    return value
+
+
+def _coerce_param_type(value: object) -> ParamType:
+    if type(value) is ParamType:
+        return value
+    if type(value) is not str:
+        raise TypeError("param type must be a ParamType value")
+    try:
+        return ParamType(value)
+    except ValueError as exc:
+        raise ValueError("param type is not a known ParamType") from exc
+
+
+def _coerce_risk(value: object) -> RiskLabel:
+    if type(value) is RiskLabel:
+        return value
+    if type(value) is not str:
+        raise TypeError("risk must be a RiskLabel value")
+    try:
+        return RiskLabel(value)
+    except ValueError as exc:
+        raise ValueError("risk is not a known RiskLabel") from exc
+
+
+def _read_only_mapping(value: object, field: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{field} must be a mapping")
+    return MappingProxyType(dict(value))
+
+
+def _decision_value(value: object) -> str:
+    if type(value) is Decision:
+        return value.value
+    if type(value) is str:
+        return value
+    return type(value).__name__
+
+
+def _shown(text: str) -> str:
+    if len(text) <= 80:
+        return repr(text)
+    return repr(text[:80] + "...")
+
+
+def _normalise_arguments(
+    spec: ToolSpec,
+    arguments: object,
+) -> dict[str, Any]:
+    if not isinstance(arguments, Mapping):
+        raise _InvalidArguments("arguments must be a mapping with string keys")
+    try:
+        items = dict(arguments)
+    except Exception as exc:
+        raise _InvalidArguments("arguments must be a mapping with string keys") from exc
+
+    for key in items:
+        if type(key) is not str:
+            raise _InvalidArguments("argument names must be strings")
+
+    params = {param.name: param for param in spec.params}
+    for key in items:
+        if key not in params:
+            if type(key) is not str or NAME_PATTERN.fullmatch(key) is None:
+                raise _InvalidArguments("unknown argument name")
+            raise _InvalidArguments(f"unknown argument {_shown(key)}")
+    for param in spec.params:
+        if param.required and param.name not in items:
+            raise _InvalidArguments(f"missing required argument {_shown(param.name)}")
+
+    normalised: dict[str, Any] = {}
+    for param in spec.params:
+        if param.name not in items:
+            continue
+        value = items[param.name]
+        if value is None:
+            raise _InvalidArguments(f"argument {_shown(param.name)} must not be None")
+        normalised[param.name] = _normalise_value(param, value)
+    return normalised
+
+
+def _normalise_value(param: Param, value: object) -> Any:
+    label = f"argument {_shown(param.name)}"
+    if param.type is ParamType.STRING:
+        return _normalise_string(param, value, label)
+    if param.type is ParamType.INTEGER:
+        return _normalise_integer(param, value, label)
+    if param.type is ParamType.BOOLEAN:
+        if type(value) is not bool:
+            raise _InvalidArguments(f"{label} must be a boolean")
+        return value
+    if param.type is ParamType.DATETIME:
+        return _normalise_datetime(value, label)
+    if param.type in (ParamType.STRING_LIST, ParamType.INTEGER_LIST):
+        return _normalise_list(param, value, label)
+    raise _InvalidArguments(f"{label} has an unsupported type")
+
+
+def _has_forbidden_character(value: str) -> bool:
+    for char in value:
+        category = unicodedata.category(char)
+        if category.startswith("C") or category in ("Zl", "Zp"):
+            return True
+    return False
+
+
+def _normalise_string(param: Param, value: object, label: str) -> str:
+    if type(value) is not str:
+        raise _InvalidArguments(f"{label} must be a string")
+    if _has_forbidden_character(value):
+        raise _InvalidArguments(f"{label} must not contain control characters")
+    text = value.strip()
+    if not text:
+        raise _InvalidArguments(f"{label} must not be blank")
+    if len(text) > param.max_length:
+        raise _InvalidArguments(f"{label} must be at most {param.max_length} characters")
+    if param.choices is not None and text not in param.choices:
+        raise _InvalidArguments(f"{label} must be one of the allowed choices")
+    return text
+
+
+def _normalise_integer(param: Param, value: object, label: str) -> int:
+    if type(value) is not int:
+        raise _InvalidArguments(f"{label} must be an integer")
+    if param.min_value is not None and value < param.min_value:
+        raise _InvalidArguments(f"{label} must be at least {param.min_value}")
+    if param.max_value is not None and value > param.max_value:
+        raise _InvalidArguments(f"{label} must be at most {param.max_value}")
+    return value
+
+
+def _normalise_datetime(value: object, label: str) -> datetime:
+    if type(value) is datetime:
+        moment = value
+    elif type(value) is str:
+        try:
+            moment = datetime.fromisoformat(value)
+        except (ValueError, OverflowError) as exc:
+            raise _InvalidArguments(f"{label} must be an ISO 8601 datetime in range") from exc
+    else:
+        raise _InvalidArguments(f"{label} must be an ISO 8601 datetime")
+    try:
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise _InvalidArguments(f"{label} must include a timezone")
+        return moment.astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
+        raise _InvalidArguments(f"{label} must be an ISO 8601 datetime in range") from exc
+
+
+def _normalise_list(param: Param, value: object, label: str) -> tuple[Any, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise _InvalidArguments(f"{label} must be a list or tuple")
+    if not value:
+        raise _InvalidArguments(f"{label} must contain at least one item")
+    if len(value) > param.max_items:
+        raise _InvalidArguments(f"{label} must contain at most {param.max_items} items")
+    items: list[Any] = []
+    for index, item in enumerate(value):
+        item_label = f"item {index + 1} of {label}"
+        if param.type is ParamType.STRING_LIST:
+            items.append(_normalise_string(param, item, item_label))
+        else:
+            items.append(_normalise_integer(param, item, item_label))
+    return tuple(items)
+
+
+def _targets(spec: ToolSpec, arguments: Mapping[str, Any]) -> tuple[str, ...]:
+    if spec.target_param is None:
+        return ()
+    value = arguments[spec.target_param]
+    if isinstance(value, str):
+        return (value,)
+    return tuple(value)
+
+
+def _json_safe(value: object) -> Any:
+    return _json_value(value, set())
+
+
+def _json_value(value: object, active: set[int]) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        identity = id(value)
+        if identity in active:
+            raise ValueError("case file data cannot contain a cycle")
+        active.add(identity)
+        try:
+            return {key: _json_value(item, active) for key, item in value.items()}
+        finally:
+            active.remove(identity)
+    if isinstance(value, (list, tuple)):
+        identity = id(value)
+        if identity in active:
+            raise ValueError("case file data cannot contain a cycle")
+        active.add(identity)
+        try:
+            return [_json_value(item, active) for item in value]
+        finally:
+            active.remove(identity)
+    return value

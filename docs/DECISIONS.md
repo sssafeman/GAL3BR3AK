@@ -80,6 +80,25 @@ then. Move the repository to an organisation named `g4l3br34k` when the project
 needs maintainer roles or private conduct reports. A transfer keeps the history
 and redirects old links.
 
+## D14 One registry runs every tool call (2026-12-08)
+
+`core/tools.py` holds the tool adapter interface and `ToolRegistry`, the only code
+path that runs a tool. A tool declares a name, a pinned version, one risk label, a
+closed argument schema and a handler. A reversible tool also declares its undo
+step. A change tool names the argument that holds its targets, so scope checks
+always see them.
+
+The registry records every call in the case file before anything runs. That
+includes rejected and denied calls. The undo step is recorded before a reversible
+action runs, and the result is recorded after it. A result that the case file
+cannot store is not returned to the agent.
+
+Bad agent input never raises. It returns a rejected outcome, and the reason never
+repeats the rejected value. Errors record the exception class only, never its
+message, because tool errors can carry log text.
+
+An approval only turns "ask" into "run". It never overrides "deny".
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
