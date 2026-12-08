@@ -8,10 +8,10 @@ analyst, and a case file that records every step. The agent can then investigate
 and respond to attacks on systems you own. Every claim about how well it works
 comes with benchmark numbers you can reproduce.
 
-> **Status: release 0.1 in progress.** Parts of the core exist: risk labels, the
-> policy engine, the autonomy controller, the case file and the replay store. The
-> MCP server, evidence rules, tools and agent adapters are not built yet. Start
-> with [ROADMAP.md](ROADMAP.md).
+> **Status: release 0.1 in progress.** The risk labels, policy engine, autonomy
+> controller, case file, replay store and tool registry are built. Two read-only
+> tools query replay events and report coverage. The MCP server, evidence rules
+> and agent adapters are still planned. Start with [ROADMAP.md](ROADMAP.md).
 
 ## Why
 

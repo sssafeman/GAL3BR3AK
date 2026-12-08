@@ -1,8 +1,10 @@
 # Architecture
 
-This document describes the design. Built so far: risk labels, the policy engine,
-the autonomy controller, the case file and the replay store. The rest is not built
-yet. When code and this document disagree, fix one of them in the same pull request.
+This document describes the design. The risk labels, policy engine, autonomy
+controller, case file, replay store and tool registry are built. The registry
+runs two read-only replay tools: `replay_query` and `replay_coverage`. The MCP
+server, evidence rules and agent adapters are still planned. When code and this
+document disagree, fix one of them in the same pull request.
 
 ## The idea in one paragraph
 
@@ -146,7 +148,7 @@ src/g4l3br34k/
   replay/       replay store for recorded telemetry
   mcp/          MCP server
   agents/       agent adapters
-  tools/        tool adapters, one file per tool
+  tools/        tool adapters
   packs/        playbooks and pack configuration
   eval/         benchmark adapters and scoring
 lab/            container definitions for the lab and the arena
