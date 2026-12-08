@@ -1,11 +1,11 @@
 # Architecture
 
 This document describes the design. The risk labels, policy engine, autonomy
-controller, case file, replay store and tool registry are built. The registry
-runs two read-only replay tools: `replay_query` and `replay_coverage`. Evidence
-rules R1 and R2 are implemented in core. The MCP server and agent adapters are
-still planned. When code and this document disagree, fix one of them in the same
-pull request.
+controller, case file, replay store, tool registry and local stdio MCP server are
+built. The registry runs two read-only replay tools: `replay_query` and
+`replay_coverage`. Evidence rules R1 and R2 are implemented in core. Agent
+adapters are still planned. When code and this document disagree, fix one of them
+in the same pull request.
 
 ## The idea in one paragraph
 
@@ -21,6 +21,24 @@ the agent to be careful. It makes careless steps impossible or visible.
 | Harness mode | G4L3BR34K starts the agent in a container. The agent's only network route is the G4L3BR34K MCP server. | Every action goes through G4L3BR34K, so every rule applies. |
 
 Benchmark results are only reported for harness mode.
+
+## MCP server
+
+The MCP server is a thin adapter around `ToolRegistry`. Trusted startup builds
+the case file, autonomy controller, scope, replay store and registry, then passes
+the registry to the server. The agent supplies only a tool name and JSON
+arguments.
+
+The server uses stdio only. It exposes `tools/list` and `tools/call` through the
+official MCP SDK low-level server. It adds no console command, CLI subcommand,
+environment configuration, HTTP listener or agent configuration file. It does
+not validate arguments a second time, construct approvals or catch case-file
+failures. The registry remains the only path to a tool, and its validation and
+policy decisions remain authoritative.
+
+The server lists the registered specs only. Each tool has a closed input schema
+built from the adapter parameters. The schema is descriptive. The registry still
+checks every value.
 
 ## Components
 
@@ -45,8 +63,10 @@ Benchmark results are only reported for harness mode.
 1. **Agent adapters.** Start a supported agent in headless mode inside a
    container, connect it to the MCP server, and give it the playbook for the task.
    One adapter per agent.
-2. **MCP server.** The only interface the agent sees in harness mode. It lists the
-   tools that the current autonomy level and scope allow.
+2. **MCP server.** The only interface the agent sees in harness mode. It runs
+   locally over stdio, lists the registered tool specs, and sends every call
+   through the tool registry. The registry and policy engine make the allow, ask
+   or deny decision.
 3. **Tool adapters.** One adapter per program or API. An adapter declares the
    program and its pinned version, an input schema, an output parser, a risk label,
    and, for changes, how to undo them. Adding a tool means adding one adapter.
@@ -142,9 +162,9 @@ work. All packs share the core above.
 | Posture | CBOMkit, cbomkit-theia, sonar-cryptography | Own scenarios against NIST IR 8547 |
 | Arena | T3MP3ST, Atomic Red Team, Caldera (attack side) | Own red-versus-blue scoring |
 
-## Planned repository layout
+## Repository layout
 
-Directories are created when their first code lands.
+Directories appear as their first code lands.
 
 ```
 src/g4l3br34k/
