@@ -1485,3 +1485,208 @@ def test_unexpected_policy_decision_does_not_run_the_tool(
     entries = list(case_file.entries())
     assert entries[-1].kind == "tool_call"
     assert entries[-1].data["decision"] == "unexpected"
+
+
+def test_change_target_is_normalised_for_policy_handler_undo_and_entry(
+    tmp_path: Path,
+) -> None:
+    case_file, registry = _setup(
+        tmp_path,
+        "case.jsonl",
+        level=AutonomyLevel.AUTO,
+        preapproved=frozenset({"isolate"}),
+        scope=Scope.of("host-k"),
+    )
+    calls: list[dict[str, Any]] = []
+    undo_calls: list[dict[str, Any]] = []
+    params = (Param("host", ParamType.STRING, "Host"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    def undo(arguments: Mapping[str, Any]) -> UndoPlan:
+        undo_calls.append(dict(arguments))
+        return UndoPlan(tool="undo_isolate", arguments={"host": arguments["host"]})
+
+    registry.register(
+        _spec(
+            name="isolate",
+            risk=RiskLabel.REVERSIBLE,
+            params=params,
+            handler=handler,
+            undo=undo,
+            target_param="host",
+        )
+    )
+    outcome = registry.call("isolate", {"host": "HOST-\u212a"})
+
+    assert outcome.status is CallStatus.OK
+    assert calls == [{"host": "host-k"}]
+    assert undo_calls == [{"host": "host-k"}]
+    entries = list(case_file.entries())
+    call_entry = next(entry for entry in entries if entry.kind == "tool_call")
+    undo_entry = next(entry for entry in entries if entry.kind == "undo_step")
+    assert dict(call_entry.data["arguments"]) == {"host": "host-k"}
+    assert dict(undo_entry.data["undo_arguments"]) == {"host": "host-k"}
+
+
+def test_upper_case_target_reaches_the_handler_normalised(tmp_path: Path) -> None:
+    _, registry = _setup(
+        tmp_path,
+        "case.jsonl",
+        level=AutonomyLevel.FULL,
+        scope=Scope.of("ws-12"),
+    )
+    calls: list[dict[str, Any]] = []
+    params = (Param("host", ParamType.STRING, "Host"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    registry.register(
+        _spec(
+            name="isolate",
+            risk=RiskLabel.IRREVERSIBLE,
+            params=params,
+            handler=handler,
+            target_param="host",
+        )
+    )
+    outcome = registry.call("isolate", {"host": " WS-12 "})
+
+    assert outcome.status is CallStatus.OK
+    assert calls == [{"host": "ws-12"}]
+
+
+def test_string_list_targets_are_normalised(tmp_path: Path) -> None:
+    case_file, registry = _setup(
+        tmp_path,
+        "case.jsonl",
+        level=AutonomyLevel.FULL,
+        scope=Scope.of("ws-1", "ws-2"),
+    )
+    calls: list[dict[str, Any]] = []
+    undo_calls: list[dict[str, Any]] = []
+    params = (Param("targets", ParamType.STRING_LIST, "Targets"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    def undo(arguments: Mapping[str, Any]) -> UndoPlan:
+        undo_calls.append(dict(arguments))
+        return UndoPlan(tool="undo_targets", arguments={})
+
+    registry.register(
+        _spec(
+            name="isolate",
+            risk=RiskLabel.REVERSIBLE,
+            params=params,
+            handler=handler,
+            undo=undo,
+            target_param="targets",
+        )
+    )
+    outcome = registry.call("isolate", {"targets": ["WS-1", "ws-2"]})
+
+    assert outcome.status is CallStatus.OK
+    assert calls == [{"targets": ("ws-1", "ws-2")}]
+    entries = list(case_file.entries())
+    call_entry = next(entry for entry in entries if entry.kind == "tool_call")
+    assert dict(call_entry.data["arguments"]) == {"targets": ("ws-1", "ws-2")}
+
+
+def test_read_tool_arguments_are_not_target_normalised(tmp_path: Path) -> None:
+    case_file, registry = _setup(tmp_path, "case.jsonl")
+    calls: list[dict[str, Any]] = []
+    params = (Param("host", ParamType.STRING, "Host"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    registry.register(_spec(name="query", params=params, handler=handler))
+    outcome = registry.call("query", {"host": "WS-12"})
+
+    assert outcome.status is CallStatus.OK
+    assert calls == [{"host": "WS-12"}]
+    entries = list(case_file.entries())
+    call_entry = next(entry for entry in entries if entry.kind == "tool_call")
+    assert dict(call_entry.data["arguments"]) == {"host": "WS-12"}
+
+
+def test_normalised_out_of_scope_target_is_denied(tmp_path: Path) -> None:
+    case_file, registry = _setup(
+        tmp_path,
+        "case.jsonl",
+        level=AutonomyLevel.FULL,
+        scope=Scope.of("ws-12"),
+    )
+    calls: list[dict[str, Any]] = []
+    params = (Param("host", ParamType.STRING, "Host"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    registry.register(
+        _spec(
+            name="isolate",
+            risk=RiskLabel.IRREVERSIBLE,
+            params=params,
+            handler=handler,
+            target_param="host",
+        )
+    )
+    outcome = registry.call("isolate", {"host": " WS-99 "})
+
+    assert outcome.status is CallStatus.DENIED
+    assert outcome.data is None
+    assert calls == []
+    entries = list(case_file.entries())
+    call_entry = next(entry for entry in entries if entry.kind == "tool_call")
+    assert dict(call_entry.data["arguments"]) == {"host": "ws-99"}
+
+
+def test_target_normalisation_failure_is_rejected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case_file, registry = _setup(
+        tmp_path,
+        "case.jsonl",
+        level=AutonomyLevel.FULL,
+        scope=Scope.of("ws-12"),
+    )
+    calls: list[dict[str, Any]] = []
+    params = (Param("host", ParamType.STRING, "Host"),)
+
+    def handler(arguments: Mapping[str, Any]) -> ToolResult:
+        calls.append(dict(arguments))
+        return ToolResult(data={}, record={})
+
+    def fail(value: str) -> str:
+        raise ValueError("cannot normalise")
+
+    registry.register(
+        _spec(
+            name="isolate",
+            risk=RiskLabel.IRREVERSIBLE,
+            params=params,
+            handler=handler,
+            target_param="host",
+        )
+    )
+    monkeypatch.setattr("g4l3br34k.core.tools.normalise_target", fail)
+    outcome = registry.call("isolate", {"host": "ws-12"})
+
+    assert outcome.status is CallStatus.REJECTED
+    assert outcome.data is None
+    assert outcome.reason == "target cannot be normalised"
+    assert calls == []
+    entries = list(case_file.entries())
+    assert entries[-1].kind == "tool_call_rejected"
+    assert entries[-1].data["reason"] == "target cannot be normalised"
+    assert outcome.entry_hash == entries[-1].hash

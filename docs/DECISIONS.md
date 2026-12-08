@@ -86,7 +86,9 @@ and redirects old links.
 path that runs a tool. A tool declares a name, a pinned version, one risk label, a
 closed argument schema and a handler. A reversible tool also declares its undo
 step. A change tool names the argument that holds its targets, so scope checks
-always see them.
+always see them. The registry passes change targets to the tool in their normal
+form (stripped, lower case), so the tool acts on exactly the string that the scope
+check approved.
 
 The registry records every call in the case file before anything runs. That
 includes rejected and denied calls. The undo step is recorded before a reversible

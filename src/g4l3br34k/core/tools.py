@@ -24,6 +24,7 @@ from g4l3br34k.core.policy import (
     HumanApproval,
     Scope,
     decide,
+    normalise_target,
 )
 from g4l3br34k.core.types import Decision, RiskLabel
 
@@ -329,6 +330,20 @@ class ToolRegistry:
                 data=None,
                 entry_hash=entry.hash,
             )
+
+        if spec.target_param is not None:
+            try:
+                _normalise_target_argument(spec, normalised)
+            except (TypeError, ValueError):
+                reason = "target cannot be normalised"
+                entry = self._append_rejection(name, reason)
+                return CallOutcome(
+                    status=CallStatus.REJECTED,
+                    tool=name,
+                    reason=reason,
+                    data=None,
+                    entry_hash=entry.hash,
+                )
 
         request = CallRequest(
             tool=name,
@@ -705,6 +720,23 @@ def _targets(spec: ToolSpec, arguments: Mapping[str, Any]) -> tuple[str, ...]:
     if isinstance(value, str):
         return (value,)
     return tuple(value)
+
+
+def _normalise_target_argument(spec: ToolSpec, arguments: dict[str, Any]) -> None:
+    target_name = spec.target_param
+    if target_name is None:
+        return
+    target_param = next(
+        (param for param in spec.params if param.name == target_name),
+        None,
+    )
+    if target_param is None:
+        raise ValueError("target param is not declared")
+    value = arguments[target_name]
+    if target_param.type is ParamType.STRING:
+        arguments[target_name] = normalise_target(value)
+    else:
+        arguments[target_name] = tuple(normalise_target(item) for item in value)
 
 
 def _json_safe(value: object) -> Any:
