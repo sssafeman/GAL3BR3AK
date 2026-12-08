@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -13,6 +14,7 @@ from g4l3br34k.core.policy import (
     PolicyContext,
     Scope,
     Verdict,
+    _decide_by_table,
     decide,
     normalise_target,
 )
@@ -769,3 +771,429 @@ def test_autonomy_controller_halt_reason_must_be_string() -> None:
     with pytest.raises(TypeError):
         controller.halt(1)
     assert not controller.halted
+
+
+def test_call_request_rejects_mock_any_risk() -> None:
+    with pytest.raises(TypeError):
+        CallRequest(
+            tool="wipe_host",
+            risk=mock.ANY,
+            targets=("ws-1",),
+        )
+
+
+def test_policy_context_rejects_mock_any_autonomy() -> None:
+    with pytest.raises(TypeError):
+        PolicyContext(autonomy=mock.ANY)
+
+
+def test_autonomy_controller_rejects_mock_any_level() -> None:
+    with pytest.raises(TypeError):
+        AutonomyController(level=mock.ANY)
+
+
+def test_lower_rejects_mock_any_and_leaves_state_unchanged() -> None:
+    controller = AutonomyController(AutonomyLevel.AUTO)
+    with pytest.raises(TypeError):
+        controller.lower(mock.ANY, "trying to lower")
+    assert controller.level is AutonomyLevel.AUTO
+    assert controller.history == ()
+
+
+def test_raise_to_rejects_mock_any_and_leaves_state_unchanged() -> None:
+    controller = AutonomyController(AutonomyLevel.OBSERVE)
+    approval = HumanApproval("alice", "reviewed the case")
+    with pytest.raises(TypeError):
+        controller.raise_to(mock.ANY, approval)
+    assert controller.level is AutonomyLevel.OBSERVE
+    assert controller.history == ()
+
+
+def test_mock_any_risk_cannot_produce_an_allow_verdict() -> None:
+    """Regression: ANY used to coerce to READ and allow an out-of-scope change."""
+    context = PolicyContext(autonomy=AutonomyLevel.OBSERVE)
+    with pytest.raises(TypeError):
+        decide(
+            CallRequest(
+                tool="wipe_host",
+                risk=mock.ANY,
+                targets=("ws-1",),
+            ),
+            context,
+            Scope.of("ws-12"),
+        )
+
+
+class AlwaysEqual:
+    """Compares equal to everything, like unittest.mock.ANY."""
+
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    def __hash__(self) -> int:
+        return hash("read")
+
+
+class StrSubclass(str):
+    """A str subclass, which must not count as an exact str."""
+
+
+class SpoofTarget(str):
+    """A str subclass whose strip reports a different target."""
+
+    def strip(self, chars: str | None = None) -> str:
+        return "ws-12"
+
+
+class TargetList(list[str]):
+    """A list subclass, which must not count as an exact list."""
+
+
+class TargetSet(set[str]):
+    """A set subclass, which must not count as an exact set."""
+
+
+class ToolName(str):
+    """A str subclass, which must not count as an exact str."""
+
+
+class BypassApproval(HumanApproval):
+    """A HumanApproval subclass that skips validation."""
+
+    approver = ""
+    reason = ""
+
+    def __init__(self) -> None:
+        pass
+
+
+BAD_ENUM_VALUES = [
+    pytest.param(mock.ANY, id="mock-any"),
+    pytest.param(AlwaysEqual(), id="always-equal"),
+    pytest.param(StrSubclass("read"), id="str-subclass"),
+    pytest.param(Decision.ALLOW, id="other-enum"),
+    pytest.param(None, id="none"),
+    pytest.param(1, id="int"),
+    pytest.param(True, id="bool"),
+    pytest.param([], id="list"),
+    pytest.param({}, id="dict"),
+]
+
+CONTROL_CHARACTER_TARGETS = [
+    pytest.param("ws-12\n", id="newline"),
+    pytest.param("ws-12\x1f", id="unit-separator"),
+    pytest.param("ws-\u202e12", id="right-to-left-override"),
+    pytest.param("ws\u200b-12", id="zero-width-space"),
+    pytest.param("ws-12\x85", id="next-line"),
+]
+
+
+@pytest.mark.parametrize("target", CONTROL_CHARACTER_TARGETS)
+def test_normalise_target_rejects_control_characters(target: str) -> None:
+    with pytest.raises(ValueError, match="target contains a control character"):
+        normalise_target(target)
+
+
+@pytest.mark.parametrize("target", CONTROL_CHARACTER_TARGETS)
+def test_control_character_target_is_denied_at_auto(target: str) -> None:
+    request = CallRequest(
+        tool="change",
+        risk="reversible",
+        targets=(target,),
+        preapproved=True,
+    )
+    verdict = decide(
+        request,
+        PolicyContext(autonomy=AutonomyLevel.AUTO),
+        Scope.of("ws-12"),
+    )
+    assert verdict.decision is Decision.DENY
+
+
+@pytest.mark.parametrize("target", [None, b"ws", 1])
+def test_normalise_target_rejects_non_string_values(target: object) -> None:
+    with pytest.raises(TypeError, match="target must be a string"):
+        normalise_target(target)
+
+
+def test_normalise_target_still_strips_ordinary_whitespace() -> None:
+    assert normalise_target(" WS-12 ") == "ws-12"
+
+
+def test_decide_rejects_magic_mock_scope() -> None:
+    request = CallRequest(
+        tool="wipe_host",
+        risk=RiskLabel.IRREVERSIBLE,
+        targets=("ws-1",),
+    )
+    with pytest.raises(TypeError):
+        decide(
+            request,
+            PolicyContext(autonomy=AutonomyLevel.FULL),
+            mock.MagicMock(),
+        )
+
+
+def test_decide_rejects_none_scope() -> None:
+    request = CallRequest(tool="read", risk=RiskLabel.READ)
+    with pytest.raises(TypeError):
+        decide(request, PolicyContext(autonomy=AutonomyLevel.OBSERVE), None)
+
+
+def test_decide_rejects_simple_namespace_request() -> None:
+    request = SimpleNamespace(
+        tool="read",
+        risk=RiskLabel.READ,
+        targets=(),
+        preapproved=False,
+        allowlisted="no",
+    )
+    with pytest.raises(TypeError):
+        decide(
+            request,
+            PolicyContext(autonomy=AutonomyLevel.OBSERVE),
+            SCOPE,
+        )
+
+
+def test_decide_rejects_simple_namespace_context() -> None:
+    context = SimpleNamespace(
+        autonomy=AutonomyLevel.OBSERVE,
+        halted=False,
+    )
+    with pytest.raises(TypeError):
+        decide(
+            CallRequest(tool="read", risk=RiskLabel.READ),
+            context,
+            SCOPE,
+        )
+
+
+def test_decide_by_table_denies_a_risk_that_is_not_a_risk_label() -> None:
+    request = object.__new__(CallRequest)
+    object.__setattr__(request, "risk", "reversible")
+    object.__setattr__(request, "targets", ())
+    object.__setattr__(request, "preapproved", False)
+    object.__setattr__(request, "allowlisted", False)
+
+    verdict = _decide_by_table(request, AutonomyLevel.FULL)
+
+    assert verdict.decision is Decision.DENY
+    assert "denied" in verdict.reason
+
+
+def test_raise_to_rejects_human_approval_subclass() -> None:
+    controller = AutonomyController(AutonomyLevel.OBSERVE)
+    with pytest.raises(TypeError):
+        controller.raise_to(AutonomyLevel.FULL, BypassApproval())
+    assert controller.level is AutonomyLevel.OBSERVE
+    assert not controller.halted
+    assert controller.history == ()
+
+
+def test_resume_rejects_human_approval_subclass() -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    controller.halt("operator stop")
+    with pytest.raises(TypeError):
+        controller.resume(BypassApproval())
+    assert controller.level is AutonomyLevel.FULL
+    assert controller.halted
+    assert controller.halt_reason == "operator stop"
+    assert controller.history == ()
+
+
+def test_call_request_rejects_str_subclass_target() -> None:
+    with pytest.raises(TypeError):
+        CallRequest(
+            tool="change",
+            risk=RiskLabel.REVERSIBLE,
+            targets=(SpoofTarget("prod-db"),),
+        )
+
+
+def test_call_request_rejects_list_subclass_targets() -> None:
+    with pytest.raises(TypeError):
+        CallRequest(
+            tool="change",
+            risk=RiskLabel.REVERSIBLE,
+            targets=TargetList(["ws-12"]),
+        )
+
+
+def test_call_request_rejects_str_subclass_tool() -> None:
+    with pytest.raises(TypeError):
+        CallRequest(tool=ToolName("read"), risk=RiskLabel.READ)
+
+
+def test_scope_rejects_str_subclass_target() -> None:
+    with pytest.raises(TypeError):
+        Scope(frozenset({SpoofTarget("prod-db")}))
+
+
+def test_scope_rejects_set_subclass_targets() -> None:
+    with pytest.raises(TypeError):
+        Scope(TargetSet({"ws-12"}))
+
+
+@pytest.mark.parametrize("target", [None, b"ws-12"])
+def test_scope_contains_rejects_non_string_values(target: object) -> None:
+    with pytest.raises(TypeError):
+        SCOPE.contains(target)
+
+
+def test_lower_rejects_str_subclass_reason() -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    with pytest.raises(TypeError):
+        controller.lower(AutonomyLevel.AUTO, ToolName("unexpected behaviour"))
+    assert controller.level is AutonomyLevel.FULL
+    assert controller.history == ()
+
+
+def test_halt_rejects_str_subclass_reason() -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    with pytest.raises(TypeError):
+        controller.halt(ToolName("operator stop"))
+    assert not controller.halted
+    assert controller.halt_reason is None
+
+
+@pytest.mark.parametrize(
+    ("approver", "reason"),
+    [
+        (ToolName("alice"), "ok"),
+        ("alice", ToolName("ok")),
+    ],
+)
+def test_human_approval_rejects_str_subclass_fields(
+    approver: object,
+    reason: object,
+) -> None:
+    with pytest.raises(TypeError):
+        HumanApproval(approver=approver, reason=reason)
+
+
+def test_verdict_rejects_mock_any_decision() -> None:
+    with pytest.raises(TypeError):
+        Verdict(mock.ANY, "x")
+
+
+def test_verdict_rejects_blank_reason() -> None:
+    with pytest.raises(ValueError):
+        Verdict("allow", "")
+
+
+@pytest.mark.parametrize("reason", [None, 1, b"ok", ToolName("ok")])
+def test_verdict_rejects_non_exact_string_reason(reason: object) -> None:
+    with pytest.raises(TypeError):
+        Verdict("allow", reason)
+
+
+def test_verdict_coerces_string_decision() -> None:
+    verdict = Verdict("allow", "ok")
+    assert verdict.decision is Decision.ALLOW
+
+
+def test_autonomy_change_rejects_unknown_new_level() -> None:
+    with pytest.raises(ValueError):
+        AutonomyChange(
+            previous=AutonomyLevel.OBSERVE,
+            new="god",
+            actor="alice",
+            reason="ok",
+        )
+
+
+def test_autonomy_change_coerces_string_levels() -> None:
+    change = AutonomyChange(
+        previous="observe",
+        new="full",
+        actor="alice",
+        reason="ok",
+    )
+    assert change.previous is AutonomyLevel.OBSERVE
+    assert change.new is AutonomyLevel.FULL
+
+
+@pytest.mark.parametrize(
+    ("actor", "reason"),
+    [
+        ("", "ok"),
+        ("   ", "ok"),
+        ("alice", ""),
+        ("alice", "   "),
+    ],
+)
+def test_autonomy_change_rejects_blank_text(actor: str, reason: str) -> None:
+    with pytest.raises(ValueError):
+        AutonomyChange(
+            previous=AutonomyLevel.OBSERVE,
+            new=AutonomyLevel.FULL,
+            actor=actor,
+            reason=reason,
+        )
+
+
+@pytest.mark.parametrize(
+    ("actor", "reason"),
+    [
+        (None, "ok"),
+        (1, "ok"),
+        (ToolName("alice"), "ok"),
+        ("alice", None),
+        ("alice", 1),
+        ("alice", ToolName("ok")),
+    ],
+)
+def test_autonomy_change_rejects_non_exact_string_text(
+    actor: object,
+    reason: object,
+) -> None:
+    with pytest.raises(TypeError):
+        AutonomyChange(
+            previous=AutonomyLevel.OBSERVE,
+            new=AutonomyLevel.FULL,
+            actor=actor,
+            reason=reason,
+        )
+
+
+@pytest.mark.parametrize("risk", BAD_ENUM_VALUES)
+def test_call_request_rejects_bad_risk_values(risk: object) -> None:
+    with pytest.raises(TypeError) as excinfo:
+        CallRequest(tool="change", risk=risk, targets=("ws-12",))
+    assert "risk" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("autonomy", BAD_ENUM_VALUES)
+def test_policy_context_rejects_bad_autonomy_values(autonomy: object) -> None:
+    with pytest.raises(TypeError) as excinfo:
+        PolicyContext(autonomy=autonomy)
+    assert "autonomy" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("level", BAD_ENUM_VALUES)
+def test_autonomy_controller_rejects_bad_level_values(level: object) -> None:
+    with pytest.raises(TypeError) as excinfo:
+        AutonomyController(level=level)
+    assert "level" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("level", BAD_ENUM_VALUES)
+def test_lower_rejects_bad_level_values(level: object) -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    with pytest.raises(TypeError) as excinfo:
+        controller.lower(level, "bad level")
+    assert "to" in str(excinfo.value)
+    assert controller.level is AutonomyLevel.FULL
+    assert controller.history == ()
+
+
+@pytest.mark.parametrize("level", BAD_ENUM_VALUES)
+def test_raise_to_rejects_bad_level_values(level: object) -> None:
+    controller = AutonomyController(AutonomyLevel.OBSERVE)
+    approval = HumanApproval("alice", "reviewed the case")
+    with pytest.raises(TypeError) as excinfo:
+        controller.raise_to(level, approval)
+    assert "to" in str(excinfo.value)
+    assert controller.level is AutonomyLevel.OBSERVE
+    assert controller.history == ()

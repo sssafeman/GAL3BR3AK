@@ -94,6 +94,71 @@ once. Thresholds that would make dismissing as easy as escalating are rejected.
 These defaults are a starting point. Tune them only on training data, never on a
 benchmark test split.
 
+## D14 One registry runs every tool call (2026-12-08)
+
+`core/tools.py` holds the tool adapter interface and `ToolRegistry`, the only code
+path that runs a tool. A tool declares a name, a pinned version, one risk label, a
+closed argument schema and a handler. A reversible tool also declares its undo
+step. A change tool names the argument that holds its targets, so scope checks
+always see them. The registry passes change targets to the tool in their normal
+form (stripped, lower case), so the tool acts on exactly the string that the scope
+check approved. After normalisation a target must be an ASCII host, account or
+address name (letters, digits and `._:@/\-`, at most 253 characters). Non-ASCII
+account names are not supported yet.
+
+The registry records every call in the case file before anything runs. That
+includes rejected and denied calls. The undo step is recorded before a reversible
+action runs, and the result is recorded after it. A result that the case file
+cannot store is not returned to the agent. A deny is always recorded: if the
+arguments are too large to store, the entry keeps the decision and drops the
+arguments, and nothing runs.
+
+Bad agent input never raises. It returns a rejected outcome, and the reason never
+repeats the rejected value, an unknown tool name or an unknown argument name.
+Other string arguments are still agent text. Anything that reads the case file
+must treat them as data, never as instructions. Errors record the exception class
+only, never its message, because tool errors can carry log text.
+
+An approval only turns "ask" into "run". It never overrides "deny".
+
+## D15 Replay query tools use a closed schema (2026-12-08)
+
+Two read-only adapters read an existing `ReplayStore` through `ToolRegistry.call`.
+`replay_query` returns matching events. `replay_coverage` returns only coverage.
+Both use adapter version `1.0.0` and `RiskLabel.READ`, with no undo step and no
+change target.
+
+Every call requires `host`, `channel`, `start` and `end`. The store matches hosts
+without case and channels with case. Both bounds need a timezone and the registry
+normalises them to UTC. `start` is inclusive and `end` is exclusive. `start` must
+be before `end`. An equal or reversed window is an error and reads no events.
+
+`replay_query` also accepts optional `event_ids` and `limit`. `event_ids` holds 1
+to 100 IDs from 0 to 65535. Omit it to match any ID. `limit` holds 1 to 1000 and
+defaults to 100. The result size is bounded by `limit`. The limit does not bound
+how many source events the coverage check reads.
+
+`replay_query` returns `events`, `truncated` and `coverage`. Each event has only
+`event_ref`, a UTC ISO 8601 `timestamp` and `event_id`. `coverage` has `status`,
+`events_in_window` and `gap_count`. The query record has only `event_refs`,
+`returned_count`, `events_in_window` and `gap_count`. `replay_coverage` returns
+the same three coverage keys and records only `events_in_window` and `gap_count`.
+The registry records the normalised call arguments in its separate `tool_call`
+entry.
+
+Stored `timestamp_us` values must be exact integers, and a malformed prebuilt row
+fails the call instead of being rounded.
+
+Coverage is an estimate of what the store holds for the selected host and channel
+over the window. It counts the whole stream, not only the matching IDs or returned
+events. Zero source observations cannot be `covered`. A known stream is `partial`
+for such a window, even when it is shorter than the gap threshold. An unknown
+stream remains `none`. Zero matching IDs differ from zero source observations,
+because an ID filter can return no matches from a covered window. An empty event
+list still carries coverage. Coverage and an empty result are not a verdict about
+the host. The callers cannot choose a path, database, file, query string or field
+filter. This slice adds no pagination, resource budgets or authorization features.
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
