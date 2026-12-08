@@ -60,7 +60,7 @@ side runs only in the isolated lab.
 ## D11 Name: G4L3BR34K (2026-12-04). Replaces D1.
 
 Pronounced "Galebreak": what breaks the gale. The leetspeak spelling is a nod to
-T3MP3ST, the offensive harness that inspired the project. G4L3BR34K was dropped
+T3MP3ST, the offensive harness that inspired the project. Breakwater was dropped
 because a security company sells a similar agentic AI product under that name.
 
 Name screen on 2026-12-04: no live mark in the USPTO register, the WIPO Global
