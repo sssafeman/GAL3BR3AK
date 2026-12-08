@@ -2,9 +2,10 @@
 
 This document describes the design. The risk labels, policy engine, autonomy
 controller, case file, replay store and tool registry are built. The registry
-runs two read-only replay tools: `replay_query` and `replay_coverage`. The MCP
-server, evidence rules and agent adapters are still planned. When code and this
-document disagree, fix one of them in the same pull request.
+runs two read-only replay tools: `replay_query` and `replay_coverage`. Evidence
+rules R1 and R2 are implemented in core. The MCP server and agent adapters are
+still planned. When code and this document disagree, fix one of them in the same
+pull request.
 
 ## The idea in one paragraph
 
@@ -94,10 +95,13 @@ Rules that apply at every level:
 
 ## Evidence rules
 
-| Rule | What the code enforces |
+R1 and R2 are standalone functions. The MCP server will apply them and record
+results in the case file. The other evidence rules are still planned.
+
+| Rule | What the rule requires |
 | --- | --- |
-| R1 Coverage | An empty result also reports whether the data source covers that host and time window. The case file cannot record "nothing found" without that check. |
-| R2 Asymmetric verdicts | Dismissing an alert needs more cited evidence than escalating it. |
+| R1 Coverage | A search with no matches counts as "not found" only when the source covers the host, channel and window. Otherwise the result is "unknown". |
+| R2 Asymmetric verdicts | Dismissing an alert needs more cited evidence than escalating it. A dismissal must cite a covered negative result. |
 | R3 Evidence before action | An action against a host, account or address needs case-file evidence about that same target. |
 | R4 Closure sweep | Closing a case needs checks beyond the triggering alert, guided by a MITRE ATT&CK tactic checklist. |
 | R5 Independent review | Proposed verdicts and actions go to a challenger in a separate context. A judge settles disagreements. Requires harness mode. |
