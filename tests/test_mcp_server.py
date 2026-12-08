@@ -387,6 +387,14 @@ def test_synthetic_schema_covers_unused_param_branches(
                     max_items=4,
                 ),
                 Param("count", ParamType.INTEGER, "Count", min_value=1),
+                Param("ratio", ParamType.INTEGER, "Ratio", max_value=10),
+                Param(
+                    "small_numbers",
+                    ParamType.INTEGER_LIST,
+                    "Small numbers",
+                    max_value=5,
+                    max_items=4,
+                ),
             ),
             handler=_empty_handler,
         )
@@ -426,12 +434,26 @@ def test_synthetic_schema_covers_unused_param_branches(
                 "minimum": 1,
                 "description": "Count",
             },
+            "ratio": {
+                "type": "integer",
+                "maximum": 10,
+                "description": "Ratio",
+            },
+            "small_numbers": {
+                "type": "array",
+                "items": {"type": "integer", "maximum": 5},
+                "minItems": 1,
+                "maxItems": 4,
+                "description": "Small numbers",
+            },
         },
-        "required": ["text", "flag", "tags", "numbers", "count"],
+        "required": ["text", "flag", "tags", "numbers", "count", "ratio", "small_numbers"],
         "additionalProperties": False,
     }
     assert "description" not in schema["properties"]["tags"]["items"]
     assert "maximum" not in schema["properties"]["count"]
+    assert "minimum" not in schema["properties"]["ratio"]
+    assert "minimum" not in schema["properties"]["small_numbers"]["items"]
     assert schema["additionalProperties"] is False
 
 
@@ -495,6 +517,8 @@ def test_needs_approval_maps_status_without_running_the_tool(
     assert [entry.kind for entry in entries] == ["case_opened", "tool_call"]
     assert entries[-1].data["decision"] == "ask"
     assert entries[-1].data["approved_by"] is None
+    resolved = _entry_for_result(result, entries)
+    assert resolved.hash == entries[-1].hash
 
 
 def test_mcp_path_type_confusion_fails_closed(
@@ -544,8 +568,9 @@ def test_mcp_path_type_confusion_fails_closed(
     entries = _entries(case_file.path)
     rejected_entries = [entry for entry in entries if entry.kind == "tool_call_rejected"]
     assert len(rejected_entries) == len(cases)
-    for result in results:
-        assert _entry_for_result(result, rejected_entries) in rejected_entries
+    resolved = [_entry_for_result(result, rejected_entries) for result in results]
+    assert all(entry in rejected_entries for entry in resolved)
+    assert len({entry.hash for entry in resolved}) == len(cases)
     assert len(entries) == 1 + len(cases)
     assert trace == []
 
@@ -750,8 +775,10 @@ def test_stdio_bad_arguments_fail_closed(tmp_path: Path) -> None:
     assert len(error_entries) == len(error_cases)
     assert len([entry for entry in entries if entry.kind == "tool_call"]) == len(error_cases)
     assert len(entries) == 1 + len(rejected_cases) + 2 * len(error_cases)
+    resolved: list[Entry] = []
     for result, expected_status in results:
         entry = _entry_for_result(result, entries)
+        resolved.append(entry)
         if expected_status == "rejected":
             assert entry.kind == "tool_call_rejected"
             assert entry in rejected_entries
@@ -759,6 +786,7 @@ def test_stdio_bad_arguments_fail_closed(tmp_path: Path) -> None:
             assert entry.kind == "tool_result"
             assert entry.data["status"] == "error"
             assert entry in error_entries
+    assert len({entry.hash for entry in resolved}) == len(results)
     assert _trace_path(case_path).read_bytes() == b""
 
 
