@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -769,3 +770,54 @@ def test_autonomy_controller_halt_reason_must_be_string() -> None:
     with pytest.raises(TypeError):
         controller.halt(1)
     assert not controller.halted
+
+
+def test_call_request_rejects_mock_any_risk() -> None:
+    with pytest.raises(TypeError):
+        CallRequest(
+            tool="wipe_host",
+            risk=mock.ANY,
+            targets=("ws-1",),
+        )
+
+
+def test_policy_context_rejects_mock_any_autonomy() -> None:
+    with pytest.raises(TypeError):
+        PolicyContext(autonomy=mock.ANY)
+
+
+def test_autonomy_controller_rejects_mock_any_level() -> None:
+    with pytest.raises(TypeError):
+        AutonomyController(level=mock.ANY)
+
+
+def test_lower_rejects_mock_any_and_leaves_state_unchanged() -> None:
+    controller = AutonomyController(AutonomyLevel.AUTO)
+    with pytest.raises(TypeError):
+        controller.lower(mock.ANY, "trying to lower")
+    assert controller.level is AutonomyLevel.AUTO
+    assert controller.history == ()
+
+
+def test_raise_to_rejects_mock_any_and_leaves_state_unchanged() -> None:
+    controller = AutonomyController(AutonomyLevel.OBSERVE)
+    approval = HumanApproval("alice", "reviewed the case")
+    with pytest.raises(TypeError):
+        controller.raise_to(mock.ANY, approval)
+    assert controller.level is AutonomyLevel.OBSERVE
+    assert controller.history == ()
+
+
+def test_mock_any_risk_cannot_produce_an_allow_verdict() -> None:
+    """Regression: ANY used to coerce to READ and allow an out-of-scope change."""
+    context = PolicyContext(autonomy=AutonomyLevel.OBSERVE)
+    with pytest.raises(TypeError):
+        decide(
+            CallRequest(
+                tool="wipe_host",
+                risk=mock.ANY,
+                targets=("ws-1",),
+            ),
+            context,
+            Scope.of("ws-12"),
+        )

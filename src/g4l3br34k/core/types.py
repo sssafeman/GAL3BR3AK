@@ -9,6 +9,31 @@ from __future__ import annotations
 from enum import StrEnum
 
 
+def coerce_enum[E: StrEnum](enum_cls: type[E], value: object, name: str) -> E:
+    """Return enum_cls(value) only for an exact str or an exact member of enum_cls.
+
+    Raise:
+        TypeError: if type(value) is neither str nor enum_cls. The message names
+            the field, for example "risk must be a RiskLabel or str".
+        ValueError: if value is a str that is not a member value.
+    """
+    if not (isinstance(enum_cls, type) and issubclass(enum_cls, StrEnum)):
+        raise TypeError("enum_cls must be a StrEnum subclass")
+    if type(name) is not str:
+        raise TypeError("name must be a string")
+    if not name.strip():
+        raise ValueError("name must not be blank")
+    if type(value) is enum_cls:
+        return value
+    if type(value) is not str:
+        raise TypeError(f"{name} must be a {enum_cls.__name__} or str")
+    try:
+        return enum_cls(value)
+    except ValueError:
+        allowed = ", ".join(repr(member.value) for member in enum_cls)
+        raise ValueError(f"{name} must be one of {allowed}") from None
+
+
 class RiskLabel(StrEnum):
     """What a tool can do. Every tool adapter declares exactly one."""
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel
+from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
 
 
 def normalise_target(target: str) -> str:
@@ -79,7 +79,7 @@ class CallRequest:
         if not self.tool.strip():
             raise ValueError("tool must not be blank")
 
-        object.__setattr__(self, "risk", RiskLabel(self.risk))
+        object.__setattr__(self, "risk", coerce_enum(RiskLabel, self.risk, "risk"))
 
         if not isinstance(self.targets, (tuple, list)):
             raise TypeError("targets must be a tuple or list")
@@ -101,7 +101,11 @@ class PolicyContext:
     halted: bool = False
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "autonomy", AutonomyLevel(self.autonomy))
+        object.__setattr__(
+            self,
+            "autonomy",
+            coerce_enum(AutonomyLevel, self.autonomy, "autonomy"),
+        )
         if type(self.halted) is not bool:
             raise TypeError("halted must be a bool")
 
@@ -243,7 +247,7 @@ class AutonomyController:
 
     def __init__(self, level: AutonomyLevel = AutonomyLevel.OBSERVE) -> None:
         """Start at the given level, not halted, with no history."""
-        self._level = AutonomyLevel(level)
+        self._level = coerce_enum(AutonomyLevel, level, "level")
         self._halted = False
         self._history: tuple[AutonomyChange, ...] = ()
         self._halt_reason: str | None = None
@@ -270,7 +274,7 @@ class AutonomyController:
 
     def lower(self, to: AutonomyLevel, reason: str) -> None:
         """Lower the autonomy level. The system may always do this."""
-        to = AutonomyLevel(to)
+        to = coerce_enum(AutonomyLevel, to, "to")
         if not isinstance(reason, str):
             raise TypeError("reason must be a string")
         if not reason.strip():
@@ -283,7 +287,7 @@ class AutonomyController:
 
     def raise_to(self, to: AutonomyLevel, approval: HumanApproval) -> None:
         """Raise the autonomy level. Only a human may do this."""
-        to = AutonomyLevel(to)
+        to = coerce_enum(AutonomyLevel, to, "to")
         if not isinstance(approval, HumanApproval):
             raise TypeError("raising autonomy needs a HumanApproval")
         if to.rank <= self._level.rank:

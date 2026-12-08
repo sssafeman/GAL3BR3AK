@@ -1,6 +1,10 @@
 """The string values are a public contract (docs/ARCHITECTURE.md)."""
 
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel
+from unittest import mock
+
+import pytest
+
+from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
 
 
 def test_risk_label_values_match_architecture_doc() -> None:
@@ -33,3 +37,73 @@ def test_values_round_trip_from_strings() -> None:
     assert RiskLabel("reversible") is RiskLabel.REVERSIBLE
     assert AutonomyLevel("full") is AutonomyLevel.FULL
     assert Decision("deny") is Decision.DENY
+
+
+class AlwaysEqual:
+    """Compares equal to everything, like unittest.mock.ANY."""
+
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    def __hash__(self) -> int:
+        return hash("read")
+
+
+class StrSubclass(str):
+    """A str subclass, which must not count as an exact str."""
+
+
+@pytest.mark.parametrize(
+    ("enum_cls", "value", "expected"),
+    [
+        pytest.param(RiskLabel, "read", RiskLabel.READ, id="risk-from-string"),
+        pytest.param(RiskLabel, RiskLabel.READ, RiskLabel.READ, id="risk-from-member"),
+        pytest.param(AutonomyLevel, "full", AutonomyLevel.FULL, id="autonomy-from-string"),
+        pytest.param(
+            AutonomyLevel,
+            AutonomyLevel.FULL,
+            AutonomyLevel.FULL,
+            id="autonomy-from-member",
+        ),
+    ],
+)
+def test_coerce_enum_accepts_exact_strings_and_members(
+    enum_cls: type[RiskLabel] | type[AutonomyLevel],
+    value: object,
+    expected: RiskLabel | AutonomyLevel,
+) -> None:
+    assert coerce_enum(enum_cls, value, "field") is expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(mock.ANY, id="mock-any"),
+        pytest.param(AlwaysEqual(), id="always-equal"),
+        pytest.param(StrSubclass("read"), id="str-subclass"),
+        pytest.param(Decision.ALLOW, id="other-enum"),
+        pytest.param(b"read", id="bytes"),
+        pytest.param(1, id="int"),
+        pytest.param(None, id="none"),
+        pytest.param(True, id="bool"),
+    ],
+)
+def test_coerce_enum_rejects_every_non_exact_input(value: object) -> None:
+    with pytest.raises(TypeError):
+        coerce_enum(RiskLabel, value, "risk")
+
+
+@pytest.mark.parametrize("enum_cls", [RiskLabel, AutonomyLevel])
+@pytest.mark.parametrize("value", ["READ", " read", "", "nonsense"])
+def test_coerce_enum_rejects_strings_that_are_not_member_values(
+    enum_cls: type[RiskLabel] | type[AutonomyLevel],
+    value: str,
+) -> None:
+    with pytest.raises(ValueError):
+        coerce_enum(enum_cls, value, "field")
+
+
+def test_coerce_enum_type_error_names_the_field() -> None:
+    with pytest.raises(TypeError) as excinfo:
+        coerce_enum(RiskLabel, mock.ANY, "autonomy")
+    assert "autonomy" in str(excinfo.value)
