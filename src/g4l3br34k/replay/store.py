@@ -37,6 +37,8 @@ _FIELD_NAME_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
+_INVALID_TIMESTAMP_US = "stored timestamp_us must be an exact integer"
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
     event_ref TEXT PRIMARY KEY,
@@ -176,6 +178,18 @@ def _normalise_fields(value: Any) -> dict[str, FieldValue]:
 def _datetime_to_microseconds(value: datetime) -> int:
     delta = value.astimezone(UTC) - _EPOCH
     return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+
+
+def _require_timestamp_us(value: object) -> int:
+    if type(value) is not int:
+        raise TypeError(_INVALID_TIMESTAMP_US)
+    return value
+
+
+def _require_optional_timestamp_us(value: object) -> int | None:
+    if value is None:
+        return None
+    return _require_timestamp_us(value)
 
 
 def _microseconds_to_datetime(value: int) -> datetime:
@@ -460,9 +474,10 @@ class ReplayStore:
         return QueryResult(events=events, truncated=truncated, coverage=coverage)
 
     def _event_from_row(self, row: sqlite3.Row) -> Event:
+        timestamp_us = _require_timestamp_us(row["timestamp_us"])
         return Event(
             event_ref=row["event_ref"],
-            timestamp=_microseconds_to_datetime(row["timestamp_us"]),
+            timestamp=_microseconds_to_datetime(timestamp_us),
             host=row["host"],
             channel=row["channel"],
             provider=row["provider"],
@@ -505,8 +520,8 @@ class ReplayStore:
             "FROM events WHERE host = ? AND channel = ?",
             (normalised_host, channel),
         ).fetchone()
-        first_us = observed_row["first_us"]
-        last_us = observed_row["last_us"]
+        first_us = _require_optional_timestamp_us(observed_row["first_us"])
+        last_us = _require_optional_timestamp_us(observed_row["last_us"])
         observed_start = None if first_us is None else _microseconds_to_datetime(first_us)
         observed_end = None if last_us is None else _microseconds_to_datetime(last_us)
 
@@ -523,7 +538,7 @@ class ReplayStore:
             "ORDER BY timestamp_us",
             (normalised_host, channel, start_us, end_us),
         ).fetchall()
-        timestamps = [row["timestamp_us"] for row in timestamp_rows]
+        timestamps = [_require_timestamp_us(row["timestamp_us"]) for row in timestamp_rows]
 
         gaps: list[Gap] = []
         if not timestamps:
@@ -558,8 +573,9 @@ class ReplayStore:
             status = "none"
         elif (
             observed_start <= start_utc
-            and observed_end is not None
-            and observed_end >= end_utc - gap_threshold
+            and last_us is not None
+            and last_us >= end_us - threshold_us
+            and events_in_window > 0
             and not gaps
         ):
             status = "covered"
