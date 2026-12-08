@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import anyio
 import pytest
-from mcp import Client, StdioServerParameters
+from mcp import Client, MCPError, StdioServerParameters
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from g4l3br34k import __version__
 from g4l3br34k.core.casefile import CaseFile, Entry
 from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import ToolRegistry, ToolResult, ToolSpec
+from g4l3br34k.core.tools import (
+    Param,
+    ParamType,
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+)
 from g4l3br34k.core.types import RiskLabel
 from g4l3br34k.mcp import create_server, run_stdio
 from g4l3br34k.replay import ReplayStore, make_event_ref
@@ -244,6 +250,18 @@ def _trace_path(case_path: Path) -> Path:
     return Path(str(case_path) + ".sql")
 
 
+def _entry_for_result(result: CallToolResult, entries: Iterable[Entry]) -> Entry:
+    structured = result.structured_content
+    assert type(structured) is dict
+    entry_hash = structured.get("entry_hash")
+    assert type(entry_hash) is str
+    assert len(entry_hash) == 64
+    for entry in entries:
+        if entry.hash == entry_hash:
+            return entry
+    raise AssertionError("result entry_hash is not in the case file")
+
+
 def test_list_tools_returns_exact_closed_schemas(
     tmp_path: Path,
     store: ReplayStore,
@@ -305,6 +323,116 @@ def test_tool_schemas_are_json_serialisable(
     schemas = [tool.input_schema for tool in result.tools]
 
     assert json.loads(json.dumps(schemas)) == schemas
+
+
+def test_entry_for_result_requires_a_real_hash(
+    tmp_path: Path,
+    store: ReplayStore,
+) -> None:
+    case_file, registry = _make_registry(tmp_path, store)
+    result = _call_tool(registry, "replay_query", _query_arguments())
+    entries = _entries(case_file.path)
+
+    assert _entry_for_result(result, entries).hash == result.structured_content["entry_hash"]
+
+    bad_structured = [
+        {"entry_hash": "short"},
+        {"entry_hash": 7},
+        {"other": "0" * 64},
+        {"entry_hash": "0" * 64},
+    ]
+    for structured in bad_structured:
+        bad_result = CallToolResult(
+            content=result.content,
+            structured_content=structured,
+            is_error=result.is_error,
+        )
+        with pytest.raises(AssertionError):
+            _entry_for_result(bad_result, entries)
+
+
+def test_synthetic_schema_covers_unused_param_branches(
+    tmp_path: Path,
+    store: ReplayStore,
+) -> None:
+    _, registry = _make_registry(tmp_path, store)
+    registry.register(
+        ToolSpec(
+            name="synthetic_schema",
+            version="1.0.0",
+            risk=RiskLabel.READ,
+            description="Synthetic schema tool",
+            params=(
+                Param(
+                    "text",
+                    ParamType.STRING,
+                    "Text",
+                    max_length=12,
+                    choices=("red", "blue"),
+                ),
+                Param("flag", ParamType.BOOLEAN, "Flag"),
+                Param(
+                    "tags",
+                    ParamType.STRING_LIST,
+                    "Tags",
+                    max_length=8,
+                    max_items=3,
+                ),
+                Param(
+                    "numbers",
+                    ParamType.INTEGER_LIST,
+                    "Numbers",
+                    min_value=-5,
+                    max_value=5,
+                    max_items=4,
+                ),
+                Param("count", ParamType.INTEGER, "Count", min_value=1),
+            ),
+            handler=_empty_handler,
+        )
+    )
+
+    result = _list_tools(registry)
+    tools = {tool.name: tool for tool in result.tools}
+    schema = tools["synthetic_schema"].input_schema
+
+    assert schema == {
+        "type": "object",
+        "properties": {
+            "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12,
+                "enum": ["red", "blue"],
+                "description": "Text",
+            },
+            "flag": {"type": "boolean", "description": "Flag"},
+            "tags": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 8},
+                "minItems": 1,
+                "maxItems": 3,
+                "description": "Tags",
+            },
+            "numbers": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": -5, "maximum": 5},
+                "minItems": 1,
+                "maxItems": 4,
+                "description": "Numbers",
+            },
+            "count": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Count",
+            },
+        },
+        "required": ["text", "flag", "tags", "numbers", "count"],
+        "additionalProperties": False,
+    }
+    assert "description" not in schema["properties"]["tags"]["items"]
+    assert "maximum" not in schema["properties"]["count"]
+    assert schema["additionalProperties"] is False
 
 
 def test_server_identity_uses_package_version(
@@ -373,35 +501,52 @@ def test_mcp_path_type_confusion_fails_closed(
     tmp_path: Path,
     store: ReplayStore,
 ) -> None:
-    _, registry = _make_registry(tmp_path, store)
+    case_file, registry = _make_registry(tmp_path, store)
     trace: list[str] = []
     store._db.set_trace_callback(trace.append)
     query = _query_arguments()
     coverage = _coverage_arguments()
-    cases: list[tuple[str, dict[str, Any] | None]] = [
-        ("replay_query", {**query, f"{MARKER} extra": 1}),
-        ("replay_query", {**query, "event_ids": f"{MARKER}-4624"}),
-        ("replay_query", {**query, "event_ids": [True]}),
-        ("replay_query", {**query, "event_ids": [1.0]}),
-        ("replay_query", {**query, "event_ids": [f"{MARKER}-4624"]}),
-        ("replay_query", {**query, "limit": True}),
-        ("replay_query", {**query, "limit": 1.0}),
-        ("replay_query", {**query, "limit": f"{MARKER}-100"}),
-        ("replay_query", {**query, "start": "2026-01-01T00:00:00"}),
-        ("replay_query", {**query, "limit": None}),
-        ("replay_query", None),
-        ("replay_coverage", {**coverage, f"{MARKER} extra": 1}),
-        ("replay_coverage", {**coverage, "limit": 1}),
-        (f"{MARKER}-unknown", {}),
+    invalid_host = f"{MARKER}-host\x00"
+    invalid_channel = f"{MARKER}-" + "c" * 257
+    cases: list[tuple[str, dict[str, Any] | None, str | None]] = [
+        ("replay_query", {**query, f"{MARKER} extra": 1}, f"{MARKER} extra"),
+        ("replay_query", {**query, "event_ids": f"{MARKER}-4624"}, f"{MARKER}-4624"),
+        ("replay_query", {**query, "event_ids": [True]}, None),
+        ("replay_query", {**query, "event_ids": [1.0]}, None),
+        ("replay_query", {**query, "event_ids": [f"{MARKER}-4624"]}, f"{MARKER}-4624"),
+        ("replay_query", {**query, "limit": True}, None),
+        ("replay_query", {**query, "limit": 1.0}, None),
+        ("replay_query", {**query, "limit": f"{MARKER}-100"}, f"{MARKER}-100"),
+        ("replay_query", {**query, "start": "2026-01-01T00:00:00"}, "2026-01-01T00:00:00"),
+        ("replay_query", {**query, "start": f"{MARKER}-not-a-date"}, f"{MARKER}-not-a-date"),
+        ("replay_query", {**query, "end": f"{MARKER}-not-a-date"}, f"{MARKER}-not-a-date"),
+        ("replay_query", {**query, "host": invalid_host}, invalid_host),
+        ("replay_query", {**query, "channel": invalid_channel}, invalid_channel),
+        ("replay_query", {**query, "limit": None}, None),
+        ("replay_query", None, None),
+        ("replay_coverage", {**coverage, f"{MARKER} extra": 1}, f"{MARKER} extra"),
+        ("replay_coverage", {**coverage, "limit": 1}, None),
+        (f"{MARKER}-unknown", {}, f"{MARKER}-unknown"),
     ]
 
-    for name, arguments in cases:
+    results: list[CallToolResult] = []
+    for name, arguments, forbidden in cases:
         result = _call_tool(registry, name, arguments)
+        results.append(result)
         structured = _failure_structured(result)
         assert structured["status"] == "rejected"
         assert _text(result) == "tool call rejected"
         assert MARKER not in repr(result)
+        assert MARKER not in structured["reason"]
+        if forbidden is not None:
+            assert forbidden not in structured["reason"]
 
+    entries = _entries(case_file.path)
+    rejected_entries = [entry for entry in entries if entry.kind == "tool_call_rejected"]
+    assert len(rejected_entries) == len(cases)
+    for result in results:
+        assert _entry_for_result(result, rejected_entries) in rejected_entries
+    assert len(entries) == 1 + len(cases)
     assert trace == []
 
 
@@ -503,21 +648,62 @@ def test_stdio_bad_arguments_fail_closed(tmp_path: Path) -> None:
     case_path = tmp_path / "bad-arguments.jsonl"
     query = _query_arguments()
     coverage = _coverage_arguments()
-    cases: list[tuple[str, dict[str, Any] | None, str]] = [
-        ("replay_query", {}, "rejected"),
-        ("replay_query", None, "rejected"),
-        ("replay_query", {**query, f"{MARKER} extra": 1}, "rejected"),
-        ("replay_query", {**query, "event_ids": f"{MARKER}-4624"}, "rejected"),
-        ("replay_query", {**query, "event_ids": [True]}, "rejected"),
-        ("replay_query", {**query, "event_ids": [1.0]}, "rejected"),
-        ("replay_query", {**query, "event_ids": [f"{MARKER}-4624"]}, "rejected"),
-        ("replay_query", {**query, "limit": True}, "rejected"),
-        ("replay_query", {**query, "limit": 1.0}, "rejected"),
-        ("replay_query", {**query, "limit": f"{MARKER}-100"}, "rejected"),
-        ("replay_query", {**query, "limit": None}, "rejected"),
-        ("replay_query", {**query, "start": "2026-01-01T00:00:00"}, "rejected"),
-        ("replay_coverage", {**coverage, f"{MARKER} extra": 1}, "rejected"),
-        ("replay_coverage", {**coverage, "limit": 1}, "rejected"),
+    invalid_host = f"{MARKER}-host\x00"
+    invalid_channel = f"{MARKER}-" + "c" * 257
+    cases: list[tuple[str, dict[str, Any] | None, str, str | None]] = [
+        ("replay_query", {}, "rejected", None),
+        ("replay_query", None, "rejected", None),
+        ("replay_query", {**query, f"{MARKER} extra": 1}, "rejected", f"{MARKER} extra"),
+        (
+            "replay_query",
+            {**query, "event_ids": f"{MARKER}-4624"},
+            "rejected",
+            f"{MARKER}-4624",
+        ),
+        ("replay_query", {**query, "event_ids": [True]}, "rejected", None),
+        ("replay_query", {**query, "event_ids": [1.0]}, "rejected", None),
+        (
+            "replay_query",
+            {**query, "event_ids": [f"{MARKER}-4624"]},
+            "rejected",
+            f"{MARKER}-4624",
+        ),
+        ("replay_query", {**query, "limit": True}, "rejected", None),
+        ("replay_query", {**query, "limit": 1.0}, "rejected", None),
+        ("replay_query", {**query, "limit": f"{MARKER}-100"}, "rejected", f"{MARKER}-100"),
+        ("replay_query", {**query, "limit": None}, "rejected", None),
+        (
+            "replay_query",
+            {**query, "start": "2026-01-01T00:00:00"},
+            "rejected",
+            "2026-01-01T00:00:00",
+        ),
+        (
+            "replay_query",
+            {**query, "start": f"{MARKER}-not-a-date"},
+            "rejected",
+            f"{MARKER}-not-a-date",
+        ),
+        (
+            "replay_query",
+            {**query, "end": f"{MARKER}-not-a-date"},
+            "rejected",
+            f"{MARKER}-not-a-date",
+        ),
+        ("replay_query", {**query, "host": invalid_host}, "rejected", invalid_host),
+        (
+            "replay_query",
+            {**query, "channel": invalid_channel},
+            "rejected",
+            invalid_channel,
+        ),
+        (
+            "replay_coverage",
+            {**coverage, f"{MARKER} extra": 1},
+            "rejected",
+            f"{MARKER} extra",
+        ),
+        ("replay_coverage", {**coverage, "limit": 1}, "rejected", None),
         (
             "replay_query",
             {
@@ -526,32 +712,65 @@ def test_stdio_bad_arguments_fail_closed(tmp_path: Path) -> None:
                 "end": "2026-01-01T01:00:00Z",
             },
             "error",
+            None,
         ),
     ]
 
+    results: list[tuple[CallToolResult, str]] = []
+
     async def scenario(client: Client) -> None:
         await client.list_tools()
-        for name, arguments, expected_status in cases:
+        for name, arguments, expected_status, forbidden in cases:
             result = await client.call_tool(name, arguments)
+            results.append((result, expected_status))
             structured = _failure_structured(result)
             assert structured["status"] == expected_status
             assert _text(result) == (
                 "tool call failed" if expected_status == "error" else "tool call rejected"
             )
             assert MARKER not in repr(result)
+            assert MARKER not in structured["reason"]
+            if forbidden is not None:
+                assert forbidden not in structured["reason"]
             assert "start must be before end" not in repr(result)
             assert "replay store is closed" not in repr(result)
 
     _run_client(_stdio_params(case_path), scenario)
 
+    entries = _entries(case_path)
+    rejected_cases = [case for case in cases if case[2] == "rejected"]
+    error_cases = [case for case in cases if case[2] == "error"]
+    rejected_entries = [entry for entry in entries if entry.kind == "tool_call_rejected"]
+    error_entries = [
+        entry
+        for entry in entries
+        if entry.kind == "tool_result" and entry.data["status"] == "error"
+    ]
+    assert len(rejected_entries) == len(rejected_cases)
+    assert len(error_entries) == len(error_cases)
+    assert len([entry for entry in entries if entry.kind == "tool_call"]) == len(error_cases)
+    assert len(entries) == 1 + len(rejected_cases) + 2 * len(error_cases)
+    for result, expected_status in results:
+        entry = _entry_for_result(result, entries)
+        if expected_status == "rejected":
+            assert entry.kind == "tool_call_rejected"
+            assert entry in rejected_entries
+        else:
+            assert entry.kind == "tool_result"
+            assert entry.data["status"] == "error"
+            assert entry in error_entries
+    assert _trace_path(case_path).read_bytes() == b""
+
 
 def test_stdio_unknown_tool_is_rejected_without_echo(tmp_path: Path) -> None:
     case_path = tmp_path / "unknown-tool.jsonl"
+    results: list[CallToolResult] = []
 
     async def scenario(client: Client) -> None:
         await client.list_tools()
         unknown = "unknown_probe_tool"
         result = await client.call_tool(unknown, {})
+        results.append(result)
         structured = _failure_structured(result)
         assert structured["status"] == "rejected"
         assert structured["reason"] == "unknown tool"
@@ -561,6 +780,7 @@ def test_stdio_unknown_tool_is_rejected_without_echo(tmp_path: Path) -> None:
         assert MARKER not in repr(result)
 
         marker_result = await client.call_tool(f"{MARKER}-unknown", {})
+        results.append(marker_result)
         marker_structured = _failure_structured(marker_result)
         assert marker_structured["status"] == "rejected"
         assert MARKER not in repr(marker_result)
@@ -585,10 +805,13 @@ def test_stdio_unknown_tool_is_rejected_without_echo(tmp_path: Path) -> None:
     for entry in entries[1:]:
         assert "unknown_probe_tool" not in repr(entry)
         assert MARKER not in repr(entry)
+    assert _entry_for_result(results[0], entries).hash == entries[1].hash
+    assert _entry_for_result(results[1], entries).hash == entries[2].hash
 
 
 def test_stdio_halted_denies_without_store_read(tmp_path: Path) -> None:
     case_path = tmp_path / "halted.jsonl"
+    results: list[CallToolResult] = []
 
     async def scenario(client: Client) -> None:
         await client.list_tools()
@@ -597,6 +820,7 @@ def test_stdio_halted_denies_without_store_read(tmp_path: Path) -> None:
             ("replay_coverage", _coverage_arguments()),
         ):
             result = await client.call_tool(name, arguments)
+            results.append(result)
             structured = _failure_structured(result)
             assert structured["status"] == "denied"
             assert structured["reason"] == "the stop switch is on"
@@ -609,12 +833,15 @@ def test_stdio_halted_denies_without_store_read(tmp_path: Path) -> None:
     assert all(entry.data["decision"] == "deny" for entry in entries[1:])
     assert all(entry.data["approved_by"] is None for entry in entries[1:])
     assert all(entry.kind != "tool_result" for entry in entries)
+    assert _entry_for_result(results[0], entries).hash == entries[1].hash
+    assert _entry_for_result(results[1], entries).hash == entries[2].hash
     assert _trace_path(case_path).read_bytes() == b""
     assert MARKER.encode() not in case_path.read_bytes()
 
 
 def test_stdio_closed_store_hides_exception(tmp_path: Path) -> None:
     case_path = tmp_path / "closed-store.jsonl"
+    results: list[CallToolResult] = []
 
     async def scenario(client: Client) -> None:
         await client.list_tools()
@@ -623,6 +850,7 @@ def test_stdio_closed_store_hides_exception(tmp_path: Path) -> None:
             ("replay_coverage", _coverage_arguments()),
         ):
             result = await client.call_tool(name, arguments)
+            results.append(result)
             structured = _failure_structured(result)
             assert structured["status"] == "error"
             assert structured["reason"] == "the tool call failed"
@@ -650,21 +878,56 @@ def test_stdio_closed_store_hides_exception(tmp_path: Path) -> None:
         assert result_entry.data["status"] == "error"
         assert result_entry.data["error"] == "RuntimeError"
         assert set(result_entry.data) == {"tool", "call", "status", "error"}
+    assert _entry_for_result(results[0], entries).hash == entries[2].hash
+    assert _entry_for_result(results[1], entries).hash == entries[4].hash
     assert _trace_path(case_path).read_bytes() == b""
+
+
+@pytest.mark.parametrize("mode", ["truncate", "unlink"])
+def test_stdio_case_file_failure_stays_generic(tmp_path: Path, mode: str) -> None:
+    case_path = tmp_path / f"case-file-{mode}.jsonl"
+
+    async def scenario(client: Client) -> None:
+        await client.list_tools()
+        if mode == "truncate":
+            with case_path.open("ab") as handle:
+                handle.write(b'{"partial":')
+        else:
+            case_path.unlink()
+        with pytest.raises(MCPError) as exc_info:
+            await client.call_tool("replay_query", _query_arguments())
+        error = exc_info.value
+        assert error.args == (-32603, "Internal server error", None)
+        message = str(error)
+        assert message == "Internal server error"
+        assert "case file" not in message
+        assert str(case_path) not in message
+        assert "TamperError" not in message
+        assert "truncated final line" not in message
+        assert "FileNotFoundError" not in message
+        assert "No such file" not in message
+
+    _run_client(_stdio_params(case_path), scenario)
 
 
 def test_stdio_case_file_records_calls_and_rejections(tmp_path: Path) -> None:
     case_path = tmp_path / "recorded.jsonl"
+    results: dict[str, CallToolResult] = {}
 
     async def scenario(client: Client) -> None:
         await client.list_tools()
-        assert (await client.call_tool("replay_query", _query_arguments())).is_error is False
-        assert (await client.call_tool("replay_coverage", _coverage_arguments())).is_error is False
-        rejected = await client.call_tool(
+        results["query"] = await client.call_tool("replay_query", _query_arguments())
+        assert results["query"].is_error is False
+        results["coverage"] = await client.call_tool(
+            "replay_coverage",
+            _coverage_arguments(),
+        )
+        assert results["coverage"].is_error is False
+        results["rejected"] = await client.call_tool(
             "replay_query",
             {**_query_arguments(), f"{MARKER} extra": 1},
         )
-        assert rejected.is_error is True
+        assert results["rejected"].is_error is True
 
     _run_client(_stdio_params(case_path), scenario)
 
@@ -678,6 +941,9 @@ def test_stdio_case_file_records_calls_and_rejections(tmp_path: Path) -> None:
         "tool_call_rejected",
     ]
     query_call, query_result, coverage_call, coverage_result, rejected_entry = entries[1:]
+    assert _entry_for_result(results["query"], entries).hash == query_result.hash
+    assert _entry_for_result(results["coverage"], entries).hash == coverage_result.hash
+    assert _entry_for_result(results["rejected"], entries).hash == rejected_entry.hash
     assert query_call.data["tool"] == "replay_query"
     assert query_call.data["decision"] == "allow"
     assert query_call.data["approved_by"] is None
