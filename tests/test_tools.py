@@ -1473,7 +1473,11 @@ def test_unexpected_policy_decision_does_not_run_the_tool(
         return ToolResult(data={}, record={})
 
     def unexpected(request: object, context: object, scope: object) -> Verdict:
-        return Verdict(decision="unexpected", reason="unexpected decision")
+        # Build a Verdict that skips validation, as a broken policy might.
+        verdict = object.__new__(Verdict)
+        object.__setattr__(verdict, "decision", "unexpected")
+        object.__setattr__(verdict, "reason", "unexpected decision")
+        return verdict
 
     registry.register(_spec(name="guarded", handler=handler))
     monkeypatch.setattr("g4l3br34k.core.tools.decide", unexpected)
