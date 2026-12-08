@@ -8,6 +8,7 @@ docs/ARCHITECTURE.md section 4 and D9.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
@@ -31,7 +32,14 @@ from g4l3br34k.core.types import Decision, RiskLabel
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 """Lower-case names for tools, parameters and case file kinds."""
 
+TARGET_PATTERN = re.compile(r"[a-z0-9][a-z0-9._:@/\\-]{0,252}")
+"""Normalised host, account or address names for change targets."""
+
 _INVALID_NAME_REASON = "tool name must match [a-z][a-z0-9_]{0,63}"
+_INVALID_TARGET_REASON = "target is not a valid host, account or address"
+_INT_MIN = -(2**63)
+_INT_MAX = 2**63 - 1
+_DATA_ERRORS = (TypeError, ValueError, RecursionError)
 
 
 class ParamType(StrEnum):
@@ -77,11 +85,15 @@ class Param:
         if self.min_value is not None:
             if type(self.min_value) is not int:
                 raise TypeError("param min_value must be an integer or None")
+            if not _INT_MIN <= self.min_value <= _INT_MAX:
+                raise ValueError("param min_value is outside the supported range")
             if param_type not in (ParamType.INTEGER, ParamType.INTEGER_LIST):
                 raise ValueError("min_value is only valid for integer params")
         if self.max_value is not None:
             if type(self.max_value) is not int:
                 raise TypeError("param max_value must be an integer or None")
+            if not _INT_MIN <= self.max_value <= _INT_MAX:
+                raise ValueError("param max_value is outside the supported range")
             if param_type not in (ParamType.INTEGER, ParamType.INTEGER_LIST):
                 raise ValueError("max_value is only valid for integer params")
         if (
@@ -93,15 +105,19 @@ class Param:
 
         choices = self.choices
         if choices is not None:
-            if not isinstance(choices, tuple):
+            if type(choices) is not tuple:
                 raise TypeError("choices must be a tuple of strings or None")
             if not choices:
                 raise ValueError("choices must not be empty")
             for choice in choices:
                 if type(choice) is not str:
                     raise TypeError("every choice must be a string")
-                if not choice.strip():
-                    raise ValueError("every choice must not be blank")
+                if not choice or choice != choice.strip():
+                    raise ValueError("every choice must be a non-blank stripped string")
+                if _has_forbidden_character(choice):
+                    raise ValueError("every choice must not contain control characters")
+                if len(choice) > self.max_length:
+                    raise ValueError("every choice must fit max_length")
             if param_type is not ParamType.STRING:
                 raise ValueError("choices are only valid for string params")
 
@@ -206,6 +222,14 @@ class ToolSpec:
                 raise ValueError("target_param must name a string or string list param")
             if not target.required:
                 raise ValueError("target_param must name a required param")
+            if target.choices is not None:
+                for choice in target.choices:
+                    try:
+                        normalised_choice = normalise_target(choice)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("target choices must be normalised") from exc
+                    if normalised_choice != choice or TARGET_PATTERN.fullmatch(choice) is None:
+                        raise ValueError("target choices must be normalised")
         elif target_param is not None:
             raise ValueError("only a change tool may define target_param")
 
@@ -250,20 +274,14 @@ class ToolRegistry:
             raise TypeError("controller must be an AutonomyController")
         if type(scope) is not Scope:
             raise TypeError("scope must be a Scope")
-        for value, field in (
-            (preapproved, "preapproved"),
-            (allowlisted, "allowlisted"),
-        ):
-            if not isinstance(value, (set, frozenset)):
-                raise TypeError(f"{field} must be a set or frozenset of strings")
-            if any(type(item) is not str for item in value):
-                raise TypeError(f"every {field} entry must be a string")
+        preapproved_snapshot = _name_set_snapshot(preapproved, "preapproved")
+        allowlisted_snapshot = _name_set_snapshot(allowlisted, "allowlisted")
 
         self._case_file = case_file
         self._controller = controller
         self._scope = scope
-        self._preapproved = frozenset(preapproved)
-        self._allowlisted = frozenset(allowlisted)
+        self._preapproved = frozenset(preapproved_snapshot)
+        self._allowlisted = frozenset(allowlisted_snapshot)
         self._specs: dict[str, ToolSpec] = {}
 
     def register(self, spec: ToolSpec) -> None:
@@ -309,11 +327,11 @@ class ToolRegistry:
 
         spec = self._specs.get(name)
         if spec is None:
-            reason = f"unknown tool {_shown(name)}"
-            entry = self._append_rejection(name, reason)
+            reason = "unknown tool"
+            entry = self._append_rejection(None, reason)
             return CallOutcome(
                 status=CallStatus.REJECTED,
-                tool=name,
+                tool=None,
                 reason=reason,
                 data=None,
                 entry_hash=entry.hash,
@@ -331,20 +349,6 @@ class ToolRegistry:
                 entry_hash=entry.hash,
             )
 
-        if spec.target_param is not None:
-            try:
-                _normalise_target_argument(spec, normalised)
-            except (TypeError, ValueError):
-                reason = "target cannot be normalised"
-                entry = self._append_rejection(name, reason)
-                return CallOutcome(
-                    status=CallStatus.REJECTED,
-                    tool=name,
-                    reason=reason,
-                    data=None,
-                    entry_hash=entry.hash,
-                )
-
         request = CallRequest(
             tool=name,
             risk=spec.risk,
@@ -357,28 +361,67 @@ class ToolRegistry:
             approval.approver if verdict.decision is Decision.ASK and approval is not None else None
         )
 
+        call_data = {
+            "tool": name,
+            "version": spec.version,
+            "risk": spec.risk.value,
+            "decision": _decision_value(verdict.decision),
+            "reason": verdict.reason,
+            "approved_by": approved_by,
+        }
         try:
             call_entry = self._case_file.append(
                 "tool_call",
                 {
-                    "tool": name,
-                    "version": spec.version,
-                    "risk": spec.risk.value,
+                    **call_data,
                     "arguments": _json_safe(normalised),
-                    "decision": _decision_value(verdict.decision),
-                    "reason": verdict.reason,
-                    "approved_by": approved_by,
+                    "arguments_recorded": True,
                 },
             )
-        except (TypeError, ValueError):
+        except _DATA_ERRORS:
+            try:
+                call_entry = self._case_file.append(
+                    "tool_call",
+                    {
+                        **call_data,
+                        "arguments": None,
+                        "arguments_recorded": False,
+                    },
+                )
+            except _DATA_ERRORS:
+                reason = "arguments cannot be recorded"
+                entry = self._append_rejection(name, reason)
+                return CallOutcome(
+                    status=CallStatus.REJECTED,
+                    tool=name,
+                    reason=reason,
+                    data=None,
+                    entry_hash=entry.hash,
+                )
+
+            if verdict.decision is Decision.DENY:
+                return CallOutcome(
+                    status=CallStatus.DENIED,
+                    tool=name,
+                    reason=verdict.reason,
+                    data=None,
+                    entry_hash=call_entry.hash,
+                )
+            if verdict.decision is Decision.ASK and approval is None:
+                return CallOutcome(
+                    status=CallStatus.NEEDS_APPROVAL,
+                    tool=name,
+                    reason=verdict.reason,
+                    data=None,
+                    entry_hash=call_entry.hash,
+                )
             reason = "arguments cannot be recorded"
-            entry = self._append_rejection(name, reason)
             return CallOutcome(
                 status=CallStatus.REJECTED,
                 tool=name,
                 reason=reason,
                 data=None,
-                entry_hash=entry.hash,
+                entry_hash=call_entry.hash,
             )
 
         if verdict.decision is Decision.DENY:
@@ -427,16 +470,25 @@ class ToolRegistry:
                     "the undo plan is invalid",
                 )
             try:
+                undo_arguments = _json_safe(plan.arguments)
+            except Exception:
+                return self._record_tool_error(
+                    name,
+                    call_entry.hash,
+                    "unrecordable_undo_plan",
+                    "the undo plan cannot be recorded",
+                )
+            try:
                 self._case_file.append(
                     "undo_step",
                     {
                         "tool": name,
                         "call": call_entry.hash,
                         "undo_tool": plan.tool,
-                        "undo_arguments": _json_safe(plan.arguments),
+                        "undo_arguments": undo_arguments,
                     },
                 )
-            except (TypeError, ValueError):
+            except _DATA_ERRORS:
                 return self._record_tool_error(
                     name,
                     call_entry.hash,
@@ -462,16 +514,34 @@ class ToolRegistry:
             )
 
         try:
+            returned_data = _strict_json_data(result.data)
+        except Exception:
+            return self._record_tool_error(
+                name,
+                call_entry.hash,
+                "unreturnable_result",
+                "the tool data cannot be returned",
+            )
+        try:
+            record = _json_safe(result.record)
+        except Exception:
+            return self._record_tool_error(
+                name,
+                call_entry.hash,
+                "unrecordable_result",
+                "the tool result cannot be recorded",
+            )
+        try:
             result_entry = self._case_file.append(
                 "tool_result",
                 {
                     "tool": name,
                     "call": call_entry.hash,
                     "status": "ok",
-                    "record": _json_safe(result.record),
+                    "record": record,
                 },
             )
-        except (TypeError, ValueError):
+        except _DATA_ERRORS:
             return self._record_tool_error(
                 name,
                 call_entry.hash,
@@ -483,7 +553,7 @@ class ToolRegistry:
             status=CallStatus.OK,
             tool=name,
             reason="the tool call completed",
-            data=result.data,
+            data=MappingProxyType(returned_data),
             entry_hash=result_entry.hash,
         )
 
@@ -532,6 +602,21 @@ def _check_name(value: object, field: str) -> str:
     if NAME_PATTERN.fullmatch(value) is None:
         raise ValueError(f"{field} must match {NAME_PATTERN.pattern}")
     return value
+
+
+def _name_set_snapshot(value: object, field: str) -> tuple[str, ...]:
+    if type(value) not in (set, frozenset):
+        raise TypeError(f"{field} must be a set or frozenset of strings")
+    try:
+        snapshot = tuple(value)
+    except Exception as exc:
+        raise TypeError(f"{field} must be a set or frozenset of strings") from exc
+    for item in snapshot:
+        if type(item) is not str:
+            raise TypeError(f"every {field} entry must be a string")
+        if NAME_PATTERN.fullmatch(item) is None:
+            raise ValueError(f"every {field} entry must match {NAME_PATTERN.pattern}")
+    return snapshot
 
 
 def _check_text(value: object, field: str) -> str:
@@ -610,18 +695,20 @@ def _normalise_arguments(
     params = {param.name: param for param in spec.params}
     for key in items:
         if key not in params:
-            if type(key) is not str or NAME_PATTERN.fullmatch(key) is None:
-                raise _InvalidArguments("unknown argument name")
-            raise _InvalidArguments(f"unknown argument {_shown(key)}")
+            raise _InvalidArguments("unknown argument name")
     for param in spec.params:
         if param.required and param.name not in items:
             raise _InvalidArguments(f"missing required argument {_shown(param.name)}")
 
+    target_name = spec.target_param
     normalised: dict[str, Any] = {}
     for param in spec.params:
         if param.name not in items:
             continue
         value = items[param.name]
+        if param.name == target_name:
+            normalised[param.name] = _normalise_target_value(param, value)
+            continue
         if value is None:
             raise _InvalidArguments(f"argument {_shown(param.name)} must not be None")
         normalised[param.name] = _normalise_value(param, value)
@@ -671,6 +758,8 @@ def _normalise_string(param: Param, value: object, label: str) -> str:
 def _normalise_integer(param: Param, value: object, label: str) -> int:
     if type(value) is not int:
         raise _InvalidArguments(f"{label} must be an integer")
+    if not _INT_MIN <= value <= _INT_MAX:
+        raise _InvalidArguments(f"{label} must be within the supported range")
     if param.min_value is not None and value < param.min_value:
         raise _InvalidArguments(f"{label} must be at least {param.min_value}")
     if param.max_value is not None and value > param.max_value:
@@ -697,14 +786,18 @@ def _normalise_datetime(value: object, label: str) -> datetime:
 
 
 def _normalise_list(param: Param, value: object, label: str) -> tuple[Any, ...]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         raise _InvalidArguments(f"{label} must be a list or tuple")
-    if not value:
+    try:
+        snapshot = tuple(value)
+    except Exception as exc:
+        raise _InvalidArguments(f"{label} must be a list or tuple") from exc
+    if not snapshot:
         raise _InvalidArguments(f"{label} must contain at least one item")
-    if len(value) > param.max_items:
+    if len(snapshot) > param.max_items:
         raise _InvalidArguments(f"{label} must contain at most {param.max_items} items")
     items: list[Any] = []
-    for index, item in enumerate(value):
+    for index, item in enumerate(snapshot):
         item_label = f"item {index + 1} of {label}"
         if param.type is ParamType.STRING_LIST:
             items.append(_normalise_string(param, item, item_label))
@@ -713,30 +806,51 @@ def _normalise_list(param: Param, value: object, label: str) -> tuple[Any, ...]:
     return tuple(items)
 
 
+def _normalise_target_value(param: Param, value: object) -> Any:
+    if param.type is ParamType.STRING:
+        return _normalise_target_string(param, value)
+    return _normalise_target_list(param, value)
+
+
+def _normalise_target_string(param: Param, value: object) -> str:
+    if type(value) is not str:
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    if _has_forbidden_character(value):
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    if not value.strip():
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    try:
+        normalised = normalise_target(value)
+    except (TypeError, ValueError) as exc:
+        raise _InvalidArguments(_INVALID_TARGET_REASON) from exc
+    if TARGET_PATTERN.fullmatch(normalised) is None:
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    if len(normalised) > param.max_length:
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    if param.choices is not None and normalised not in param.choices:
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    return normalised
+
+
+def _normalise_target_list(param: Param, value: object) -> tuple[str, ...]:
+    if type(value) not in (list, tuple):
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    try:
+        snapshot = tuple(value)
+    except Exception as exc:
+        raise _InvalidArguments(_INVALID_TARGET_REASON) from exc
+    if not snapshot or len(snapshot) > param.max_items:
+        raise _InvalidArguments(_INVALID_TARGET_REASON)
+    return tuple(_normalise_target_string(param, item) for item in snapshot)
+
+
 def _targets(spec: ToolSpec, arguments: Mapping[str, Any]) -> tuple[str, ...]:
     if spec.target_param is None:
         return ()
     value = arguments[spec.target_param]
-    if isinstance(value, str):
+    if type(value) is str:
         return (value,)
     return tuple(value)
-
-
-def _normalise_target_argument(spec: ToolSpec, arguments: dict[str, Any]) -> None:
-    target_name = spec.target_param
-    if target_name is None:
-        return
-    target_param = next(
-        (param for param in spec.params if param.name == target_name),
-        None,
-    )
-    if target_param is None:
-        raise ValueError("target param is not declared")
-    value = arguments[target_name]
-    if target_param.type is ParamType.STRING:
-        arguments[target_name] = normalise_target(value)
-    else:
-        arguments[target_name] = tuple(normalise_target(item) for item in value)
 
 
 def _json_safe(value: object) -> Any:
@@ -765,3 +879,59 @@ def _json_value(value: object, active: set[int]) -> Any:
         finally:
             active.remove(identity)
     return value
+
+
+def _strict_json_data(value: object) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError("tool data must be a mapping")
+    copied = _strict_json_value(value, set())
+    if type(copied) is not dict:
+        raise TypeError("tool data must be a mapping")
+    return copied
+
+
+def _strict_json_value(value: object, active: set[int]) -> Any:
+    if value is None:
+        return None
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("tool data cannot contain NaN or infinity")
+        return value
+    if type(value) is str:
+        return value
+    if type(value) is datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("tool data datetimes must include a timezone")
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        identity = id(value)
+        if identity in active:
+            raise ValueError("tool data cannot contain a cycle")
+        active.add(identity)
+        try:
+            try:
+                items = dict(value)
+            except Exception as exc:
+                raise ValueError("tool data mapping cannot be read") from exc
+            copied: dict[str, Any] = {}
+            for key, item in items.items():
+                if type(key) is not str:
+                    raise TypeError("tool data keys must be strings")
+                copied[key] = _strict_json_value(item, active)
+            return copied
+        finally:
+            active.remove(identity)
+    if type(value) in (list, tuple):
+        identity = id(value)
+        if identity in active:
+            raise ValueError("tool data cannot contain a cycle")
+        active.add(identity)
+        try:
+            return [_strict_json_value(item, active) for item in value]
+        finally:
+            active.remove(identity)
+    raise TypeError(f"unsupported tool data value: {type(value).__name__}")

@@ -88,16 +88,22 @@ closed argument schema and a handler. A reversible tool also declares its undo
 step. A change tool names the argument that holds its targets, so scope checks
 always see them. The registry passes change targets to the tool in their normal
 form (stripped, lower case), so the tool acts on exactly the string that the scope
-check approved.
+check approved. After normalisation a target must be an ASCII host, account or
+address name (letters, digits and `._:@/\-`, at most 253 characters). Non-ASCII
+account names are not supported yet.
 
 The registry records every call in the case file before anything runs. That
 includes rejected and denied calls. The undo step is recorded before a reversible
 action runs, and the result is recorded after it. A result that the case file
-cannot store is not returned to the agent.
+cannot store is not returned to the agent. A deny is always recorded: if the
+arguments are too large to store, the entry keeps the decision and drops the
+arguments, and nothing runs.
 
 Bad agent input never raises. It returns a rejected outcome, and the reason never
-repeats the rejected value. Errors record the exception class only, never its
-message, because tool errors can carry log text.
+repeats the rejected value, an unknown tool name or an unknown argument name.
+Other string arguments are still agent text. Anything that reads the case file
+must treat them as data, never as instructions. Errors record the exception class
+only, never its message, because tool errors can carry log text.
 
 An approval only turns "ask" into "run". It never overrides "deny".
 
