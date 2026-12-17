@@ -1,5 +1,14 @@
 # Case evidence for the MCP transport
 
+The [local MCP server](ARCHITECTURE.md#local-replay-server) creates the service
+when the operator starts an investigation. It sends each call through this
+service once. The server returns `structuredContent` and a matching JSON text
+block. A blocked R2 proposal has `isError: true` and `allowed: false`.
+Only a successful call with an exact `true` decision accepts a proposal.
+This records an assessment. It cannot change a host or close an alert.
+
+## Local integration
+
 Create one service per investigation. Trusted setup supplies the case file,
 autonomy controller, scope and replay store. Keep calls on the store's thread.
 
@@ -47,7 +56,10 @@ if result.tool == "replay_query" and result.status is CallStatus.OK:
 
 ## Provenance and audit
 
-R1 uses the recorded match count and the coverage from that same query.
+Before projection, both replay adapters check that coverage matches the
+requested host without case, the exact channel and both UTC time bounds.
+A mismatch fails the call before R1 can issue an ID. R1 uses the recorded
+match count and the coverage from that same query.
 The `r1_result` entry links to the registry's `tool_result`, which links to its
 authorized `tool_call`. An inconsistent result produces an `r1_error` entry.
 Only a recorded positive or covered negative earns an opaque ID. Each ID

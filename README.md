@@ -9,11 +9,11 @@ and respond to attacks on systems you own. Every claim about how well it works
 comes with benchmark numbers you can reproduce.
 
 > **Status: release 0.1 in progress.** The risk labels, policy engine, autonomy
-> controller, case file, replay store and tool registry are built. Two read-only
-> tools query replay events and report coverage. Evidence rules R1 and R2 are
-> implemented in core but are not used by an agent workflow yet. The
-> [local MCP server](docs/ARCHITECTURE.md#local-replay-server) exposes the two
-> replay tools over stdio. Agent adapters are still planned.
+> controller, case file, replay store and tool registry are built. The
+> [local MCP server](docs/ARCHITECTURE.md#local-replay-server) queries replay
+> events, reports coverage and checks proposed verdicts over stdio. It applies
+> [R1 and R2](docs/EVIDENCE.md) in `observe` mode. A verdict check cannot close
+> an alert or change a host. Agent adapters are still planned.
 > Start with [ROADMAP.md](ROADMAP.md).
 
 ## Why

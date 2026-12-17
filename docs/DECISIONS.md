@@ -167,6 +167,22 @@ list still carries coverage. Coverage and an empty result are not a verdict abou
 the host. The callers cannot choose a path, database, file, query string or field
 filter. This slice adds no pagination, resource budgets or authorization features.
 
+## D16 One evidence service per local MCP investigation (2026-12-17)
+
+The local server supports the per-request metadata in MCP 2026-07-28 (D4).
+It also accepts the 2025-11-25 initialization handshake for older clients.
+Both paths use the same three read-only tools in `observe` mode.
+
+Each investigation owns one evidence service. The service owns the registry
+and the evidence IDs it issues. The server dispatches once on the replay
+store's thread. This avoids duplicate queries and binds R1 to the recorded
+result that produced each ID. The adapters check the stream and time window
+before dropping those fields from coverage summaries.
+
+An R2 check can succeed while blocking the proposal. The transport requires
+both `CallStatus.OK` and `allowed is True` to accept it. A decision only records
+the assessment in the case file. It grants no authority to act.
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the

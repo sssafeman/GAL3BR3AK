@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,10 +12,11 @@ from typing import Any
 import pytest
 
 from g4l3br34k import __version__
-from g4l3br34k.core.casefile import CaseFile
+from g4l3br34k.core.casefile import CaseFile, Entry
 from g4l3br34k.core.policy import CallRequest, PolicyContext, Scope, Verdict, decide
 from g4l3br34k.core.tools import CallOutcome, CallStatus
 from g4l3br34k.core.types import AutonomyLevel, RiskLabel
+from g4l3br34k.evidence import EvidenceService
 from g4l3br34k.mcp import ReplayServer
 from g4l3br34k.mcp.stdio import RpcError
 from g4l3br34k.replay import ReplayStore
@@ -56,6 +58,14 @@ def _query(**arguments: Any) -> dict[str, Any]:
     return _request("tools/call", name="replay_query", arguments={**WINDOW, **arguments})
 
 
+def _verdict(proposal: str, *ids: int, **extra: Any) -> dict[str, Any]:
+    return _request(
+        "tools/call",
+        name="alert_verdict",
+        arguments={"verdict": proposal, "evidence_ids": list(ids), **extra},
+    )
+
+
 def _exchange(server: ReplayServer, *messages: object) -> list[dict[str, Any]]:
     source = io.BytesIO(b"".join(json.dumps(obj).encode() + b"\n" for obj in messages))
     sink = io.BytesIO()
@@ -80,22 +90,37 @@ def test_discovery_and_requests_are_stateless(server: ReplayServer, case: CaseFi
         "events": [],
         "truncated": False,
         "coverage": {"status": "none", "events_in_window": 0, "gap_count": 0},
+        "r1": {
+            "outcome": "unknown",
+            "reason": "no events, but coverage is none",
+            "evidence_id": None,
+        },
     }
     assert discover["result"]["capabilities"] == {"tools": {}}
     assert discover["result"]["supportedVersions"] == ["2026-07-28", "2025-11-25"]
     assert missing["error"]["code"] == -32602
-    assert len(case) == 3
+    assert len(case) == 4
 
 
 def test_list_exposes_only_closed_bounded_replay_schemas(server: ReplayServer) -> None:
     [response] = _exchange(server, _request("tools/list"))
     tools = response["result"]["tools"]
-    assert [tool["name"] for tool in tools] == ["replay_coverage", "replay_query"]
+    assert [tool["name"] for tool in tools] == ["alert_verdict", "replay_coverage", "replay_query"]
     for tool in tools:
         assert tool["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
         schema = tool["inputSchema"]
         assert schema["type"] == "object"
         assert schema["additionalProperties"] is False
+        if tool["name"] == "alert_verdict":
+            assert schema["required"] == ["verdict", "evidence_ids"]
+            properties = schema["properties"]
+            assert set(properties) == {"verdict", "evidence_ids"}
+            assert properties["verdict"]["enum"] == ["escalate", "dismiss"]
+            ids = properties["evidence_ids"]
+            assert ids["type"] == "array"
+            assert (ids["minItems"], ids["maxItems"]) == (1, 100)
+            assert ids["items"] == {"type": "integer", "minimum": 1, "maximum": 2**53 - 1}
+            continue
         assert schema["required"] == list(WINDOW)
         properties = schema["properties"]
         optional = {"event_ids", "limit"} if tool["name"] == "replay_query" else set()
@@ -108,7 +133,7 @@ def test_list_exposes_only_closed_bounded_replay_schemas(server: ReplayServer) -
             assert properties[key]["type"] == "string"
             assert properties[key]["format"] == "date-time"
             assert properties[key]["maxLength"] > 0
-    props = tools[1]["inputSchema"]["properties"]
+    props = tools[2]["inputSchema"]["properties"]
     ids = props["event_ids"]
     assert ids["type"] == "array"
     assert (ids["minItems"], ids["maxItems"]) == (1, 100)
@@ -145,7 +170,7 @@ def test_legacy_needs_valid_initialization_and_notification(
         assert "error" in rejected
     assert started["result"]["protocolVersion"] == "2025-11-25"
     assert done["result"]["isError"] is False
-    assert len(case) == 3
+    assert len(case) == 4
 
 
 @pytest.mark.parametrize(
@@ -254,36 +279,53 @@ def test_halt_hides_tools_and_policy_still_records_a_denial(
     assert denied.data["approved_by"] is None
 
 
-def test_hook_only_sees_recorded_query_successes(case: CaseFile, store: ReplayStore) -> None:
-    recorded: list[CallOutcome] = []
+def test_one_service_dispatch_per_call_on_store_thread(
+    case: CaseFile, server: ReplayServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    original = EvidenceService.call
+    store_thread = threading.get_ident()
 
-    def record(outcome: CallOutcome) -> None:
-        assert case.verify(expected_head=outcome.entry_hash) == 3
-        recorded.append(outcome)
+    def record(service: EvidenceService, name: str, arguments: object) -> CallOutcome:
+        calls.append((service, name, threading.get_ident()))
+        return original(service, name, arguments)
 
-    server = ReplayServer(case_file=case, store=store, record_query=record)
+    monkeypatch.setattr(EvidenceService, "call", record)
     results = _exchange(
         server,
         _query(),
         _query(limit=False),
         _query(end=WINDOW["start"]),
         _request("tools/call", name="replay_coverage", arguments=WINDOW),
+        _verdict("escalate", 1),
+        _request("tools/call", name=MARKER),
     )
-    assert [reply["result"]["isError"] for reply in results] == [False, True, True, False]
-    [outcome] = recorded
-    assert outcome.tool == "replay_query"
-    assert outcome.status is CallStatus.OK
-    assert outcome.data == results[0]["result"]["structuredContent"]
+    names = ["replay_query"] * 3 + ["replay_coverage", "alert_verdict", MARKER]
+    assert calls == [(calls[0][0], name, store_thread) for name in names]
+    assert [reply["result"]["isError"] for reply in results[:-1]] == [
+        False,
+        True,
+        True,
+        False,
+        True,
+    ]
+    assert results[-1]["error"]["code"] == -32602
+    assert [e.kind for e in case.entries()].count("r1_result") == 1
+    assert len(case) == 12
 
 
 @pytest.mark.parametrize("error", [ValueError(MARKER), RpcError(-32602, MARKER)])
 def test_recording_failure_suppresses_data_and_error_text(
-    case: CaseFile, store: ReplayStore, error: Exception
+    case: CaseFile, server: ReplayServer, error: Exception, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(outcome: CallOutcome) -> None:
-        raise error
+    append = case.append
 
-    server = ReplayServer(case_file=case, store=store, record_query=fail)
+    def fail(kind: str, data: dict[str, Any]) -> Entry:
+        if kind == "r1_result":
+            raise error
+        return append(kind, data)
+
+    monkeypatch.setattr(case, "append", fail)
     [reply] = _exchange(server, _query())
     assert reply["error"]["code"] == -32603
     assert "result" not in reply
@@ -314,7 +356,7 @@ def test_bad_frames_never_dispatch_and_recover(
     error, listing = [json.loads(line) for line in sink.getvalue().splitlines()]
     assert error["id"] is None
     assert error["error"]["code"] == -32700
-    assert len(listing["result"]["tools"]) == 2
+    assert len(listing["result"]["tools"]) == 3
     assert len(case) == 1
 
 
@@ -379,12 +421,24 @@ def test_audit_failure_blocks_execution_and_privately_reports_error(
     assert case.path.read_bytes() == MARKER.encode()
 
 
-def test_recorder_cannot_change_the_wire_result(case: CaseFile, store: ReplayStore) -> None:
-    def record(outcome: CallOutcome) -> None:
-        assert outcome.data is not None
-        outcome.data["coverage"]["status"] = MARKER
+@pytest.mark.parametrize(
+    ("status", "allowed"),
+    [
+        (CallStatus.OK, 1),
+        (CallStatus.OK, None),
+        (CallStatus.DENIED, True),
+        (CallStatus.ERROR, True),
+    ],
+)
+def test_verdict_requires_success_and_exact_true(
+    server: ReplayServer, monkeypatch: pytest.MonkeyPatch, status: CallStatus, allowed: object
+) -> None:
+    def inconsistent(service: EvidenceService, name: str, arguments: object) -> CallOutcome:
+        return CallOutcome(
+            status, name, "blocked", {"allowed": allowed, "reason": "blocked"}, "a" * 64
+        )
 
-    server = ReplayServer(case_file=case, store=store, record_query=record)
-    [response] = _exchange(server, _query())
-    assert response["result"]["structuredContent"]["coverage"]["status"] == "none"
-    assert MARKER not in repr(response) + case.path.read_text()
+    monkeypatch.setattr(EvidenceService, "call", inconsistent)
+    [reply] = _exchange(server, _verdict("escalate", 1))
+    assert "error" in reply or reply["result"]["isError"] is True
+    assert "structuredContent" not in reply.get("result", {})

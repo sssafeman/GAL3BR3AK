@@ -1,21 +1,19 @@
-"""Expose the two D15 adapters through the D14 registry in observe mode."""
+"""Serve case-bound replay queries and verdict checks in observe mode."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
-from copy import deepcopy
 from typing import Any, BinaryIO
 
 from g4l3br34k import __version__
 from g4l3br34k.core.casefile import CaseFile
 from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import CallOutcome, CallStatus, Param, ParamType, ToolRegistry, ToolSpec
+from g4l3br34k.core.tools import CallStatus, Param, ParamType, ToolSpec
 from g4l3br34k.core.types import AutonomyLevel, RiskLabel
+from g4l3br34k.evidence import EvidenceService
 from g4l3br34k.mcp.stdio import MAX_MESSAGE_BYTES, RpcError, serve_stdio
 from g4l3br34k.replay import ReplayStore
-from g4l3br34k.tools import register_replay_tools
 
 _VERSION = "2026-07-28"
 _LEGACY = "2025-11-25"
@@ -27,7 +25,10 @@ _CAPABILITIES = {"tools": {}}
 def _property(param: Param) -> dict[str, Any]:
     """Project only the types and bounds used by the replay adapters."""
     if param.type is ParamType.STRING:
-        return {"type": "string", "minLength": 1, "maxLength": param.max_length}
+        schema: dict[str, Any] = {"type": "string", "minLength": 1, "maxLength": param.max_length}
+        if param.choices is not None:
+            schema["enum"] = list(param.choices)
+        return schema
     if param.type is ParamType.DATETIME:
         return {"type": "string", "format": "date-time", "maxLength": MAX_MESSAGE_BYTES}
     if param.type in (ParamType.INTEGER, ParamType.INTEGER_LIST):
@@ -78,33 +79,26 @@ def _check_client_info(info: object) -> None:
 class ReplayServer:
     """One trusted case and replay store. Only the local operator controls setup."""
 
-    def __init__(
-        self,
-        *,
-        case_file: CaseFile,
-        store: ReplayStore,
-        record_query: Callable[[CallOutcome], None] | None = None,
-    ) -> None:
-        """Optionally bind an evidence recorder to the same case before serving."""
+    def __init__(self, *, case_file: CaseFile, store: ReplayStore) -> None:
+        """Bind a single evidence service and registry to this investigation."""
         self._controller = AutonomyController(AutonomyLevel.OBSERVE)
-        self._registry = ToolRegistry(
-            case_file=case_file, controller=self._controller, scope=Scope.of()
+        self._service = EvidenceService(
+            case_file=case_file, controller=self._controller, scope=Scope.of(), store=store
         )
-        register_replay_tools(self._registry, store)
-        specs = self._registry.specs()
-        if {spec.name for spec in specs} != {"replay_query", "replay_coverage"} or any(
+        specs = self._service.specs()
+        expected = {"alert_verdict", "replay_query", "replay_coverage"}
+        if {spec.name for spec in specs} != expected or any(
             spec.risk is not RiskLabel.READ for spec in specs
         ):
-            raise ValueError("expected only the two read-only replay tools")
+            raise ValueError("expected only the three read-only evidence tools")
         self._tools = [_describe(spec) for spec in specs]
-        self._record_query = record_query
 
     def halt(self, reason: str) -> None:
         """Stop new calls through the policy engine. This is a local operation."""
         self._controller.halt(reason)
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
-        """Serve until EOF. Only the older protocol uses a stream handshake."""
+        """Serve synchronously on the replay store's thread until EOF."""
         self._legacy = "new"
         serve_stdio(source, sink, self._dispatch)
 
@@ -169,25 +163,28 @@ class ReplayServer:
         if "name" not in params or params.keys() - {"name", "arguments"}:
             raise RpcError(-32602, "Invalid params")
         arguments = params.get("arguments", {})
-        outcome = self._registry.call(params["name"], arguments)
+        try:
+            outcome = self._service.call(params["name"], arguments)
+        except Exception:
+            # A failed audit write must withhold the result and any private error text.
+            raise RpcError(-32603, "Evidence check failed") from None
         if outcome.tool is None or type(arguments) is not dict:
             raise RpcError(-32602, "Invalid params")
         if outcome.status is not CallStatus.OK:
             return {"isError": True, "content": [{"type": "text", "text": outcome.reason}]}
 
-        if outcome.data is None:
+        if outcome.data is None or outcome.tool != params["name"]:
             raise RpcError(-32603, "Missing tool result")
         data = dict(outcome.data)
-        if self._record_query is not None and outcome.tool == "replay_query":
-            # The registry freezes the outer mapping only. Keep nested results independent.
-            data = deepcopy(data)
-            try:
-                self._record_query(outcome)
-            except Exception:
-                raise RpcError(-32603, "Failed to record query") from None
+        blocked = False
+        if outcome.tool == "alert_verdict":
+            # A completed R2 check can still block the proposal.
+            if type(data.get("allowed")) is not bool:
+                raise RpcError(-32603, "Invalid verdict result")
+            blocked = data["allowed"] is not True
         text = json.dumps(data, allow_nan=False, separators=(",", ":"))
         return {
-            "isError": False,
+            "isError": blocked,
             "structuredContent": data,
             "content": [{"type": "text", "text": text}],
         }

@@ -1,11 +1,10 @@
 # Architecture
 
 This document describes the design. The risk labels, policy engine, autonomy
-controller, case file, replay store and tool registry are built. The registry
-runs two read-only replay tools: `replay_query` and `replay_coverage`. Evidence
-rules R1 and R2 are implemented in core. The local MCP server supports replay
-over stdio. Agent adapters are still planned. When code and this document
-disagree, fix one of them in the same pull request.
+controller, case file, replay store and tool registry are built. The local MCP
+server applies R1 and R2 to replay investigations over stdio. Agent adapters
+are still planned. When code and this document disagree, fix one of them in
+the same pull request.
 
 ## The idea in one paragraph
 
@@ -82,13 +81,20 @@ Clients can start with `server/discover`, `tools/list` or `tools/call`. Clients
 using [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
 send `initialize` and then `notifications/initialized` before using tools.
 
-Only `replay_query` and `replay_coverage` are available. The server derives
-their input schemas from the adapters. It uses `ToolRegistry.call` in `observe`
-with an empty change scope. Clients cannot supply approvals or change the
-autonomy level. A local caller can bind `ReplayServer(record_query=...)` to an
-evidence recorder for the same case. The recorder receives a successful query's
-`CallOutcome` after the registry writes the result. If recording fails, the
-server withholds the result. The CLI does not yet apply R1 or R2.
+Only `replay_query`, `replay_coverage` and `alert_verdict` are available.
+Each investigation has one [evidence service](EVIDENCE.md) and one registry.
+The server derives the closed input schemas from the service's adapter specs.
+It calls the service once per tool request on the replay store's thread. The
+registry applies `observe` with an empty change scope. Clients cannot supply
+approvals or change the autonomy level.
+
+The replay adapters verify the coverage host, channel and UTC window before
+returning a summary. A successful query reports the R1 outcome. Only a match
+or a covered negative receives an evidence ID. Pass these IDs to
+`alert_verdict` to check an escalation or dismissal under R2. The server
+reports a blocked proposal with `isError: true` and `allowed: false`.
+An accepted proposal records a decision only. It cannot close a real alert
+or change a host. If recording fails, the server withholds the result.
 
 ## Risk labels
 
@@ -123,8 +129,8 @@ Rules that apply at every level:
 
 ## Evidence rules
 
-R1 and R2 are standalone functions. The MCP server will apply them and record
-results in the case file. The other evidence rules are still planned.
+The evidence service calls the R1 and R2 functions in core and records results
+in the case file. The other evidence rules are still planned.
 
 | Rule | What the rule requires |
 | --- | --- |
