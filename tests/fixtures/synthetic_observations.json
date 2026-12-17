@@ -1,0 +1,40 @@
+{
+  "schema": "g4l3br34k.synthetic-observations.v1",
+  "agent": "simulated",
+  "model": "none",
+  "budget_ms": 20,
+  "spend_cap_usd": 0,
+  "seeds": [3, 1, 2],
+  "case_ids": ["a"],
+  "observations": [
+    {
+      "seed": 3, "case_id": "a", "side": "with",
+      "result": {"status": "error", "elapsed_ms": 15, "cost_usd": 0}
+    },
+    {
+      "seed": 1, "case_id": "a", "side": "without",
+      "result": {"status": "ok", "elapsed_ms": 9, "cost_usd": 0,
+                 "returned_count": 0, "coverage": null}
+    },
+    {
+      "seed": 2, "case_id": "a", "side": "with",
+      "result": {"status": "ok", "elapsed_ms": 8, "cost_usd": 0, "returned_count": 0,
+                 "coverage": {"status": "partial", "events_in_window": 2, "gap_count": 0}}
+    },
+    {
+      "seed": 1, "case_id": "a", "side": "with",
+      "result": {"status": "ok", "elapsed_ms": 11, "cost_usd": 0, "returned_count": 0,
+                 "coverage": {"status": "covered", "events_in_window": 2, "gap_count": 0}}
+    },
+    {
+      "seed": 3, "case_id": "a", "side": "without",
+      "result": {"status": "ok", "elapsed_ms": 7, "cost_usd": 0, "returned_count": 1,
+                 "coverage": {"status": "partial", "events_in_window": 2, "gap_count": 1}}
+    },
+    {
+      "seed": 2, "case_id": "a", "side": "without",
+      "result": {"status": "ok", "elapsed_ms": 10, "cost_usd": 0, "returned_count": 0,
+                 "coverage": {"status": "none", "events_in_window": 0, "gap_count": 0}}
+    }
+  ]
+}

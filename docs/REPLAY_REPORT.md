@@ -83,7 +83,7 @@ before using any future benchmark results.
 
 The current replay query case-file entry omits coverage status. Even a window
 with events and zero gaps can have partial coverage at the start of the window.
-A future exporter needs to preserve the status from the trusted query result
-alongside the run metadata. Never infer coverage from the case-file counts.
+The [synthetic exporter](SYNTHETIC_EXPORT.md) preserves coverage from separately
+saved observations. Never infer coverage from the case-file counts.
 
 [queries]: DECISIONS.md#d15-replay-query-tools-use-a-closed-schema-2026-12-08
