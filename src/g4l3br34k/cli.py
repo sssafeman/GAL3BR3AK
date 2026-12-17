@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -27,6 +29,10 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     report.add_argument("records", type=Path, help="Local synthetic replay JSON file.")
+    mcp = commands.add_parser("mcp", help="Serve read-only replay tools over local stdio.")
+    mcp.add_argument("--replay-db", required=True, type=Path, help="Existing replay database.")
+    mcp.add_argument("--case-file", required=True, type=Path, help="New case file to create.")
+    mcp.add_argument("--case-id", required=True, help="Identifier for the new investigation.")
     return parser
 
 
@@ -41,6 +47,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         except OSError:
             parser.error("cannot read replay records")
         print(json.dumps(report, sort_keys=True, indent=2))
+        return 0
+    if args.command == "mcp":
+        from g4l3br34k.core.casefile import CaseFile
+        from g4l3br34k.mcp import ReplayServer
+        from g4l3br34k.replay import ReplayStore
+
+        try:
+            with ReplayStore(args.replay_db, read_only=True) as store:
+                case = CaseFile.create(args.case_file, args.case_id)
+                server = ReplayServer(case_file=case, store=store)
+                server.serve(sys.stdin.buffer, sys.stdout.buffer)
+        except (OSError, ValueError, sqlite3.Error):
+            print(
+                "Cannot serve replay. Check the database, new case file and case ID.",
+                file=sys.stderr,
+            )
+            return 1
         return 0
     parser.print_help()
     return 0

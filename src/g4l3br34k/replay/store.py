@@ -223,11 +223,31 @@ def _validate_field_value(value: Any, key: str) -> FieldValue:
 class ReplayStore:
     """A SQLite store of normalised Windows events with coverage reporting."""
 
-    def __init__(self, path: str | Path = ":memory:") -> None:
-        """Open a store at ``path``, creating the schema when needed."""
-        self._connection: sqlite3.Connection | None = sqlite3.connect(str(path))
-        self._connection.row_factory = sqlite3.Row
-        self._connection.executescript(_SCHEMA)
+    def __init__(self, path: str | Path = ":memory:", *, read_only: bool = False) -> None:
+        """Open a store. Read-only callers need an existing replay database."""
+        if type(read_only) is not bool:
+            raise TypeError("read_only must be a bool")
+        if read_only:
+            source = Path(path).resolve(strict=True)
+            if not source.is_file():
+                raise ValueError("replay database must be a regular file")
+            connection = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
+        else:
+            connection = sqlite3.connect(str(path))
+        try:
+            connection.row_factory = sqlite3.Row
+            if read_only:
+                connection.execute("PRAGMA trusted_schema = OFF")
+                connection.execute(
+                    "SELECT event_ref, timestamp_us, host, channel, provider, event_id, "
+                    "record_id, source, fields_json FROM events LIMIT 0"
+                )
+            else:
+                connection.executescript(_SCHEMA)
+        except sqlite3.Error:
+            connection.close()
+            raise
+        self._connection: sqlite3.Connection | None = connection
 
     @property
     def _db(self) -> sqlite3.Connection:
