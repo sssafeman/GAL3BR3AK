@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "G4L3BR34K synthetic replay comparison v1",
+  "description": "Offline R1 observations only. No ground truth or benchmark performance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "measurement", "benchmark_result", "input_sha256", "agent", "model",
+    "budget_ms", "spend_cap_usd", "case_count", "seed_count", "by_seed", "summary", "transitions"
+  ],
+  "properties": {
+    "schema": {"const": "g4l3br34k.synthetic-replay-report.v1"},
+    "measurement": {"const": "r1_search_outcomes"},
+    "benchmark_result": {"const": false},
+    "input_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+    "agent": {"const": "simulated"},
+    "model": {"const": "none"},
+    "budget_ms": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+    "spend_cap_usd": {"const": 0},
+    "case_count": {"type": "integer", "minimum": 1},
+    "seed_count": {"type": "integer", "minimum": 3},
+    "by_seed": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seed", "without", "with"],
+        "properties": {
+          "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "without": {"$ref": "#/$defs/metrics"},
+          "with": {"$ref": "#/$defs/metrics"}
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["without", "with"],
+      "properties": {
+        "without": {"$ref": "#/$defs/summary"},
+        "with": {"$ref": "#/$defs/summary"}
+      }
+    },
+    "transitions": {
+      "description": "Rows give the outcome without the harness. Columns give the outcome with it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["found", "not_found", "unknown", "error"],
+      "properties": {
+        "found": {"$ref": "#/$defs/row"},
+        "not_found": {"$ref": "#/$defs/row"},
+        "unknown": {"$ref": "#/$defs/row"},
+        "error": {"$ref": "#/$defs/row"}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["found", "not_found", "unknown", "error"],
+      "properties": {
+        "found": {"$ref": "#/$defs/count"},
+        "not_found": {"$ref": "#/$defs/count"},
+        "unknown": {"$ref": "#/$defs/count"},
+        "error": {"$ref": "#/$defs/count"}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["found", "not_found", "unknown", "error", "elapsed_ms", "cost_usd"],
+      "properties": {
+        "found": {"$ref": "#/$defs/count"},
+        "not_found": {"$ref": "#/$defs/count"},
+        "unknown": {"$ref": "#/$defs/count"},
+        "error": {"$ref": "#/$defs/count"},
+        "elapsed_ms": {"$ref": "#/$defs/count"},
+        "cost_usd": {"const": 0}
+      }
+    },
+    "spread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "total"],
+      "properties": {
+        "min": {"$ref": "#/$defs/count"},
+        "max": {"$ref": "#/$defs/count"},
+        "total": {"$ref": "#/$defs/count"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["found", "not_found", "unknown", "error", "elapsed_ms", "cost_usd"],
+      "properties": {
+        "found": {"$ref": "#/$defs/spread"},
+        "not_found": {"$ref": "#/$defs/spread"},
+        "unknown": {"$ref": "#/$defs/spread"},
+        "error": {"$ref": "#/$defs/spread"},
+        "elapsed_ms": {"$ref": "#/$defs/spread"},
+        "cost_usd": {"const": {"min": 0, "max": 0, "total": 0}}
+      }
+    }
+  }
+}

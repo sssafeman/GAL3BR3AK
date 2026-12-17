@@ -1,0 +1,49 @@
+{
+  "schema": "g4l3br34k.synthetic-replay.v1",
+  "agent": "simulated",
+  "model": "none",
+  "budget_ms": 20,
+  "spend_cap_usd": 0,
+  "seeds": [1, 2, 3],
+  "case_ids": ["a", "b"],
+  "pairs": [
+    {
+      "seed": 1, "case_id": "a",
+      "without": {"status": "ok", "elapsed_ms": 10, "cost_usd": 0, "returned_count": 0, "coverage": null},
+      "with": {"status": "ok", "elapsed_ms": 14, "cost_usd": 0, "returned_count": 0,
+               "coverage": {"status": "covered", "events_in_window": 3, "gap_count": 0}}
+    },
+    {
+      "seed": 1, "case_id": "b",
+      "without": {"status": "ok", "elapsed_ms": 8, "cost_usd": 0, "returned_count": 1,
+                  "coverage": {"status": "covered", "events_in_window": 3, "gap_count": 0}},
+      "with": {"status": "ok", "elapsed_ms": 16, "cost_usd": 0, "returned_count": 2,
+               "coverage": {"status": "partial", "events_in_window": 3, "gap_count": 1}}
+    },
+    {
+      "seed": 2, "case_id": "a",
+      "without": {"status": "ok", "elapsed_ms": 9, "cost_usd": 0, "returned_count": 0,
+                  "coverage": {"status": "covered", "events_in_window": 2, "gap_count": 0}},
+      "with": {"status": "ok", "elapsed_ms": 11, "cost_usd": 0, "returned_count": 0,
+               "coverage": {"status": "partial", "events_in_window": 0, "gap_count": 0}}
+    },
+    {
+      "seed": 2, "case_id": "b",
+      "without": {"status": "ok", "elapsed_ms": 12, "cost_usd": 0, "returned_count": 1,
+                  "coverage": {"status": "partial", "events_in_window": 1, "gap_count": 0}},
+      "with": {"status": "error", "elapsed_ms": 15, "cost_usd": 0}
+    },
+    {
+      "seed": 3, "case_id": "a",
+      "without": {"status": "error", "elapsed_ms": 15, "cost_usd": 0},
+      "with": {"status": "ok", "elapsed_ms": 9, "cost_usd": 0, "returned_count": 1, "coverage": null}
+    },
+    {
+      "seed": 3, "case_id": "b",
+      "without": {"status": "ok", "elapsed_ms": 8, "cost_usd": 0, "returned_count": 0,
+                  "coverage": {"status": "none", "events_in_window": 0, "gap_count": 1}},
+      "with": {"status": "ok", "elapsed_ms": 10, "cost_usd": 0, "returned_count": 1,
+               "coverage": {"status": "covered", "events_in_window": 1, "gap_count": 0}}
+    }
+  ]
+}
