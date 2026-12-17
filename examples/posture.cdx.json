@@ -1,0 +1,38 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "properties": [{"name": "g4l3br34k:synthetic", "value": "true"}]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "demo-algorithm-1",
+      "name": "ML-KEM-768",
+      "description": "Synthetic training inventory",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {"primitive": "kem", "parameterSetIdentifier": "768"}
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "demo-algorithm-2",
+      "name": "ML-DSA-65",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {"primitive": "signature"}
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "demo-algorithm-3",
+      "name": "DemoAlgorithm",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {"primitive": "other", "parameterSetIdentifier": "demo"}
+      }
+    }
+  ]
+}
