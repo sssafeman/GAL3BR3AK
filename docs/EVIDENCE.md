@@ -79,3 +79,14 @@ non-empty sets of event references also count once.
 The verdict's `tool_result` records the rule, proposed verdict, credited R1
 hashes, decision and reason. The agent cannot supply case hashes, outcomes,
 thresholds or approvals. See [D13 to D15](DECISIONS.md) for the underlying rules.
+
+## Offline closure checks
+
+Use the same service to resolve evidence for an [R4 closure sweep](CLOSURE.md).
+Trusted setup supplies the triggering R1 hash, the area for each eligible
+R1 hash and the checklist. `service.resolve_sweep` checks the selected IDs
+against the verified case and returns observations for the checklist rule.
+Failed queries and unknown results earn no credit.
+
+An allowed R2 verdict can still lack a required check. A complete sweep cannot
+override a blocked verdict. Neither the CLI nor MCP exposes R4.

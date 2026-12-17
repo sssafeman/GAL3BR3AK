@@ -10,9 +10,10 @@ from typing import Any
 
 import pytest
 
+from g4l3br34k.closure import r4_closure_sweep
 from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
 from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import CallOutcome, CallStatus, ParamType
+from g4l3br34k.core.tools import CallOutcome, CallStatus, ParamType, ToolRegistry
 from g4l3br34k.core.types import AutonomyLevel, RiskLabel
 from g4l3br34k.evidence import EvidenceService
 from g4l3br34k.replay import Coverage, QueryResult, ReplayStore
@@ -180,6 +181,75 @@ def test_verdict_records_the_actual_r1_hashes(case: CaseFile, service: EvidenceS
     }
     assert case.verify(expected_head=case.head) == len(case)
 
+    # R4 can also use these original R1 receipts after intervening R2 decisions.
+    before = case.path.read_bytes()
+    observations = service.resolve_sweep(
+        trigger_ref=first,
+        areas_by_ref={second: "account_review", third: "log_continuity"},
+        evidence_ids=(negative, other),
+    )
+    assert [(item.evidence_id, item.citation.ref) for item in observations] == [
+        (other, second),
+        (negative, third),
+    ]
+    for checklist, complete in (
+        (("account_review", "log_continuity"), True),
+        (("account_review", "log_continuity", "other_checks"), False),
+    ):
+        sweep = r4_closure_sweep(
+            case_id=case.case_id,
+            trigger_ref=first,
+            checklist=checklist,
+            verified=observations,
+            evidence_ids=(negative, other),
+        )
+        assert sweep.allowed is complete
+    assert case.head == allowed.entry_hash
+    assert case.path.read_bytes() == before
+
+
+def test_complete_offline_sweep_cannot_override_a_blocked_dismissal(
+    case: CaseFile, service: EvidenceService, store: ReplayStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trigger = evidence_id(service, 100)
+    trigger_ref = case.head
+    first = evidence_id(service, 101)
+    first_ref = case.head
+    second = evidence_id(service, 102)
+    second_ref = case.head
+    blocked = verdict(service, "dismiss", trigger, first, second)
+    assert blocked.data["allowed"] is False
+
+    before = case.path.read_bytes()
+    reopened = EvidenceService(
+        case_file=CaseFile.open(case.path),
+        controller=AutonomyController(),
+        scope=Scope.of(),
+        store=store,
+    )
+    store.close()
+    monkeypatch.setattr(ToolRegistry, "call", lambda *a, **kw: pytest.fail("unexpected tool call"))
+    monkeypatch.setattr(CaseFile, "append", lambda *a, **kw: pytest.fail("unexpected case write"))
+    bindings = {first_ref: "account_review", second_ref: "log_continuity"}
+    ids = (second, first)
+    observations = service.resolve_sweep(
+        trigger_ref=trigger_ref, areas_by_ref=bindings, evidence_ids=ids
+    )
+    assert r4_closure_sweep(
+        case_id=case.case_id,
+        trigger_ref=trigger_ref,
+        checklist=("account_review", "log_continuity"),
+        verified=observations,
+        evidence_ids=ids,
+    ).allowed
+    assert (
+        reopened.resolve_sweep(trigger_ref=trigger_ref, areas_by_ref=bindings, evidence_ids=ids)
+        == ()
+    )
+    assert case.path.read_bytes() == before
+    assert case.head == blocked.entry_hash
+    assert list(case.entries())[-1].data["record"]["allowed"] is False
+
 
 def test_positive_results_alone_cannot_dismiss(service: EvidenceService) -> None:
     positives = [evidence_id(service, i) for i in (100, 101, 102)]
@@ -319,6 +389,9 @@ def test_valid_but_stale_case_head_blocks_more_calls(
         {"citations": [{"ref": "a" * 64, "outcome": "found"}]},
         {"approval": True},
         {"thresholds": {"dismiss_min": 1}},
+        {"checklist": ["account_review"]},
+        {"trigger_ref": "a" * 64},
+        {"areas_by_ref": {"a" * 64: "account_review"}},
         {"case_id": "another"},
         {MARKER: True},
         {"verdict": MARKER},
@@ -534,3 +607,40 @@ def test_unrelated_coverage_never_reaches_r1(
     assert failed.data["status"] == "error"
     assert failed.data["call"] == call.hash
     assert MARKER not in repr(result) + case.path.read_text()
+
+
+def test_mismatched_coverage_cannot_supply_an_area_for_an_allowed_verdict(
+    case: CaseFile, service: EvidenceService, store: ReplayStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trigger = evidence_id(service, 100)
+    trigger_ref = case.head
+    other = evidence_id(service, 101)
+    other_ref = case.head
+    negative = evidence_id(service, 200)
+    negative_ref = case.head
+    coverage = store.coverage
+
+    def unrelated(**kwargs: Any) -> Coverage:
+        return replace(coverage(**kwargs), channel="Other")
+
+    monkeypatch.setattr(store, "coverage", unrelated)
+    rejected = service.call("replay_query", {**WINDOW, "event_ids": [201]})
+    assert rejected.status is CallStatus.ERROR and rejected.data is None
+    accepted = verdict(service, "dismiss", trigger, other, negative)
+    assert accepted.data["allowed"] is True
+    before = case.path.read_bytes()
+    assert (
+        service.resolve_sweep(
+            trigger_ref=trigger_ref,
+            areas_by_ref={other_ref: "account_review", rejected.entry_hash: "log_continuity"},
+            evidence_ids=(other, negative),
+        )
+        == ()
+    )
+    verified = service.resolve_sweep(
+        trigger_ref=trigger_ref,
+        areas_by_ref={other_ref: "account_review", negative_ref: "log_continuity"},
+        evidence_ids=(other, negative),
+    )
+    assert [item.citation.ref for item in verified] == [other_ref, negative_ref]
+    assert case.path.read_bytes() == before

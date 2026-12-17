@@ -130,7 +130,9 @@ Rules that apply at every level:
 ## Evidence rules
 
 The evidence service calls the R1 and R2 functions in core and records results
-in the case file. The other evidence rules are still planned.
+in the case file. It also resolves evidence for an [offline R4 sweep](CLOSURE.md).
+The sweep checks a trusted checklist without calling tools or writing to the
+case file. R3, R5 and R6 are still planned.
 
 | Rule | What the rule requires |
 | --- | --- |

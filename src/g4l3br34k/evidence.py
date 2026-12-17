@@ -1,4 +1,4 @@
-"""Apply R1 and R2 to one investigation without trusting agent-supplied citations.
+"""Apply R1 and R2 and resolve observations for R4 in one investigation.
 
 Create one service per investigation and dispatch each call through it. Only a
 successful replay query can issue an evidence ID. The ID selects a recorded
@@ -13,6 +13,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
+from g4l3br34k.closure import SweepEvidence
 from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
 from g4l3br34k.core.policy import AutonomyController, Scope
 from g4l3br34k.core.rules import (
@@ -24,6 +25,7 @@ from g4l3br34k.core.rules import (
     r2_verdict,
 )
 from g4l3br34k.core.tools import (
+    NAME_PATTERN,
     CallOutcome,
     CallStatus,
     Param,
@@ -110,10 +112,62 @@ class EvidenceService:
             return self._record_search(result)
         return result
 
+    def resolve_sweep(
+        self,
+        *,
+        trigger_ref: str,
+        areas_by_ref: Mapping[str, str],
+        evidence_ids: tuple[int, ...],
+    ) -> tuple[SweepEvidence, ...]:
+        """Resolve all selected observations in case order, or return an empty tuple.
+
+        Trusted setup supplies the triggering R1 hash and maps recorded R1 hashes
+        to checklist areas. Only evidence_ids may come from the agent. Resolution
+        is read-only and does not dispatch a tool. Integrity errors propagate.
+        """
+        if (
+            type(trigger_ref) is not str
+            or type(evidence_ids) is not tuple
+            or not evidence_ids
+            or len(evidence_ids) >= len(self._issued)
+            or any(type(i) is not int or i not in self._issued for i in evidence_ids)
+            or not isinstance(areas_by_ref, Mapping)
+            or any(type(ref) is not str for ref in areas_by_ref)
+        ):
+            return ()
+        by_ref = {ref: i for i, ref in self._issued.items()}
+        if len(by_ref) != len(self._issued):
+            raise TamperError("multiple IDs refer to one R1 result")
+        if trigger_ref not in by_ref:
+            return ()
+
+        # Include the trigger in R2's duplicate checks. Reject the entire set
+        # if any ID, normalised search or non-empty event set was counted twice.
+        ids = (by_ref[trigger_ref], *evidence_ids)
+        citations = self._citations(ids)
+        if len(citations) != len(ids):
+            return ()
+
+        observations: list[SweepEvidence] = []
+        seen: set[str] = set()
+        for citation in citations:
+            if citation.outcome is Outcome.UNKNOWN:
+                return ()
+            if citation.ref == trigger_ref:
+                continue
+            area = areas_by_ref.get(citation.ref)
+            if type(area) is not str or not NAME_PATTERN.fullmatch(area) or area in seen:
+                return ()
+            seen.add(area)
+            observations.append(
+                SweepEvidence(by_ref[citation.ref], self._case.case_id, area, citation)
+            )
+        return tuple(observations)
+
     def _verified_entries(self) -> dict[str, Entry]:
         """Follow explicit hash links even when other records appear between steps."""
         entries = list(self._case.entries())
-        if entries[-1].hash != self._case.head:
+        if entries[0].case_id != self._case.case_id or entries[-1].hash != self._case.head:
             raise TamperError("the case head changed during the call")
         return {entry.hash: entry for entry in entries}
 
@@ -172,8 +226,8 @@ class EvidenceService:
     def _citations(self, evidence_ids: tuple[int, ...]) -> list[Citation]:
         """Count each search and each non-empty set of results once, in case order."""
         entries = self._verified_entries()
-        selected = {self._issued[i] for i in evidence_ids}
-        if not selected.issubset(entries):
+        selected = {self._issued[i]: i for i in evidence_ids}
+        if selected.keys() - entries.keys():
             raise TamperError("the recorded evidence is missing from the case")
         seen_searches: set[_Search] = set()
         seen_results: set[frozenset[str]] = set()
@@ -181,6 +235,12 @@ class EvidenceService:
         for entry in entries.values():
             if entry.hash not in selected:
                 continue
+            if (
+                entry.kind != "r1_result"
+                or type(entry.data.get("evidence_id")) is not int
+                or entry.data["evidence_id"] != selected[entry.hash]
+            ):
+                raise TamperError("the R1 result does not match the issued ID", entry.seq)
             result = entries[entry.data["result"]]
             call = entries[result.data["call"]]
             arguments = call.data["arguments"]

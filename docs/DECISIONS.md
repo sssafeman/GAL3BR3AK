@@ -183,6 +183,18 @@ An R2 check can succeed while blocking the proposal. The transport requires
 both `CallStatus.OK` and `allowed is True` to accept it. A decision only records
 the assessment in the case file. It grants no authority to act.
 
+## D17 Bind offline R4 checks to the current investigation (2026-12-17)
+
+A valid case chain alone cannot prove that this service issued an evidence ID.
+The [R4 resolver](CLOSURE.md) checks the trigger and selected observations
+against the service's R1 receipts and the verified case. It includes the
+trigger when checking for duplicate searches and event sets. This prevents
+the triggering search from counting as a separate check.
+
+Trusted setup chooses the checklist and binds each eligible R1 hash to an
+area. R4 checks completeness independently of the R2 verdict. It runs offline,
+leaves the case unchanged and grants no authority to close an alert.
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
