@@ -3,9 +3,10 @@
 This document describes the design. The risk labels, policy engine, autonomy
 controller, case file, replay store and tool registry are built. The registry
 runs two read-only replay tools: `replay_query` and `replay_coverage`. Evidence
-rules R1 and R2 are implemented in core. The MCP server and agent adapters are
-still planned. When code and this document disagree, fix one of them in the same
-pull request.
+rules R1 and R2 are implemented in core. The offline response simulation checks
+R3 against synthetic observations. The MCP server and agent adapters are still
+planned. When code and this document disagree, fix one of them in the same pull
+request.
 
 ## The idea in one paragraph
 
@@ -96,7 +97,8 @@ Rules that apply at every level:
 ## Evidence rules
 
 R1 and R2 are standalone functions. The MCP server will apply them and record
-results in the case file. The other evidence rules are still planned.
+results in the case file. R3 currently applies only to the offline simulation.
+R4 to R6 are still planned.
 
 | Rule | What the rule requires |
 | --- | --- |
@@ -116,6 +118,40 @@ Where the rules come from:
   (arXiv 2605.24421) and the control-flow separation idea in CaMeL
   (arXiv 2503.18813). R6 reduces exposure. It does not make injection impossible,
   and we measure it instead of assuming it works.
+
+## Offline response simulation
+
+Run `uv run python examples/simulated_response.py` from the repository root.
+The example uses a temporary case file. It checks three denials, applies three
+simulated changes and undoes each one. It verifies the hash chain before the
+temporary directory closes. It never contacts a host or changes a real system.
+
+`ResponseSimulation` in `tools/simulated_response.py` owns a separate registry.
+Trusted setup supplies a fixed map from positive record IDs to synthetic targets.
+Use one writer per case. Call every tool through `simulation.registry.call`.
+
+| Target kind | Apply | Reverse |
+| --- | --- | --- |
+| Host | `sim_isolate_host` | `sim_release_host` |
+| Account | `sim_disable_account` | `sim_enable_account` |
+| Address | `sim_block_address` | `sim_unblock_address` |
+
+First call `sim_observe` with a `record_id`. This read records the parsed subject
+and a synthetic event reference. Each change takes one `target`. R3 requires a
+positive observation in this case for the same target kind and normalised name.
+The caller cannot supply evidence or an approval in the tool arguments.
+
+A change adapter may declare a read-only `check_change` function. The registry
+passes it normalised arguments and verified case entries after the initial policy
+check. It can only deny a change. A denial takes precedence over approval. The
+registry checks the stop switch again just before calling the handler.
+
+Only successful results with a matching call and undo record contribute to
+`simulation.state`. Each result cites its observation by case entry hash. To undo
+a successful call, pass the recorded `undo_tool` and `undo_arguments` back through
+the registry. The `if_current` hash binds that plan to the latest successful
+change on that subject. Repeating a change preserves the prior state on undo.
+Each direction needs its own policy approval when the policy calls for one.
 
 ## Case file
 

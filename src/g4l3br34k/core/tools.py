@@ -18,15 +18,17 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from g4l3br34k.core.casefile import CaseFile, Entry
+from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
 from g4l3br34k.core.policy import (
     AutonomyController,
     CallRequest,
     HumanApproval,
     Scope,
+    Verdict,
     decide,
     normalise_target,
 )
+from g4l3br34k.core.rules import RuleResult
 from g4l3br34k.core.types import Decision, RiskLabel
 
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -172,6 +174,8 @@ class ToolSpec:
     handler: Callable[[Mapping[str, Any]], ToolResult]
     undo: Callable[[Mapping[str, Any]], UndoPlan] | None = None
     target_param: str | None = None
+    check_change: Callable[[Mapping[str, Any], tuple[Entry, ...]], RuleResult] | None = None
+    """A read-only check on normalised arguments and this case. It can only deny."""
 
     def __post_init__(self) -> None:
         """Validate the spec and store the parameters as a tuple."""
@@ -201,6 +205,11 @@ class ToolSpec:
             raise TypeError("handler must be callable")
         if self.undo is not None and not callable(self.undo):
             raise TypeError("undo must be callable or None")
+        if self.check_change is not None:
+            if not callable(self.check_change):
+                raise TypeError("check_change must be callable or None")
+            if not self.risk.is_change:
+                raise ValueError("only a change tool may define check_change")
 
         if self.risk is RiskLabel.REVERSIBLE:
             if self.undo is None:
@@ -357,6 +366,20 @@ class ToolRegistry:
             allowlisted=name in self._allowlisted,
         )
         verdict = decide(request, self._controller.context(), self._scope)
+        args = MappingProxyType(normalised)
+        if spec.check_change is not None and verdict.decision is not Decision.DENY:
+            # Keep case integrity errors visible. A broken adapter check fails closed.
+            entries = tuple(self._case_file.entries())
+            if entries[-1].hash != self._case_file.head:
+                raise TamperError("case file head changed before the change check")
+            try:
+                check = spec.check_change(args, entries)
+            except Exception:
+                check = None
+            if type(check) is not RuleResult:
+                verdict = Verdict(Decision.DENY, "the change check failed")
+            elif not check.allowed:
+                verdict = Verdict(Decision.DENY, check.reason)
         approved_by = (
             approval.approver if verdict.decision is Decision.ASK and approval is not None else None
         )
@@ -450,8 +473,6 @@ class ToolRegistry:
                 entry_hash=call_entry.hash,
             )
 
-        args = MappingProxyType(normalised)
-
         if spec.risk is RiskLabel.REVERSIBLE:
             try:
                 plan = spec.undo(args)
@@ -495,6 +516,21 @@ class ToolRegistry:
                     "unrecordable_undo_plan",
                     "the undo plan cannot be recorded",
                 )
+
+        # The stop switch can change while the registry records the call and undo.
+        if self._controller.halted:
+            reason = "the stop switch is on"
+            entry = self._case_file.append(
+                "tool_result",
+                {"tool": name, "call": call_entry.hash, "status": "denied", "reason": reason},
+            )
+            return CallOutcome(
+                status=CallStatus.DENIED,
+                tool=name,
+                reason=reason,
+                data=None,
+                entry_hash=entry.hash,
+            )
 
         try:
             result = spec.handler(args)
