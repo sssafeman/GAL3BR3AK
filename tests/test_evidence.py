@@ -179,6 +179,19 @@ def test_verdict_records_the_actual_r1_hashes(case: CaseFile, service: EvidenceS
     }
     assert case.verify(expected_head=case.head) == len(case)
 
+    # R4 can also use these original R1 receipts after intervening R2 decisions.
+    before = case.path.read_bytes()
+    observations = service.resolve_sweep(
+        trigger_ref=first,
+        areas_by_ref={second: "account_review", third: "log_continuity"},
+        evidence_ids=(negative, other),
+    )
+    assert [(item.evidence_id, item.citation.ref) for item in observations] == [
+        (other, second),
+        (negative, third),
+    ]
+    assert case.path.read_bytes() == before
+
 
 def test_positive_results_alone_cannot_dismiss(service: EvidenceService) -> None:
     positives = [evidence_id(service, i) for i in (100, 101, 102)]
