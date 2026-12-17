@@ -310,6 +310,12 @@ class AutonomyController:
         self._halted = False
         self._history: tuple[AutonomyChange, ...] = ()
         self._halt_reason: str | None = None
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """Count actual level and stop transitions, even if the old state is restored."""
+        return self._revision
 
     @property
     def level(self) -> AutonomyLevel:
@@ -363,13 +369,17 @@ class AutonomyController:
             return
         self._halted = True
         self._halt_reason = reason
+        self._revision += 1
 
     def resume(self, approval: HumanApproval) -> None:
         """Clear the stop switch after a human approval."""
         if type(approval) is not HumanApproval:
             raise TypeError("resuming needs a HumanApproval")
+        if not self._halted:
+            return
         self._halted = False
         self._halt_reason = None
+        self._revision += 1
 
     def context(self) -> PolicyContext:
         """Return the policy context for the current state."""
@@ -384,3 +394,4 @@ class AutonomyController:
         )
         self._history += (change,)
         self._level = to
+        self._revision += 1

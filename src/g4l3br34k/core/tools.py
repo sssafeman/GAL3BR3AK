@@ -37,6 +37,12 @@ NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 TARGET_PATTERN = re.compile(r"[a-z0-9][a-z0-9._:@/\\-]{0,252}")
 """Normalised host, account or address names for change targets."""
 
+MISSING_TARGET_EVIDENCE = RuleResult(
+    False, "R3 needs a recorded observation of this target and kind"
+)
+STALE_UNDO = RuleResult(False, "the undo step does not match the latest change")
+
+_AUTHORITY_CHANGED = "authorization changed before dispatch"
 _INVALID_NAME_REASON = "tool name must match [a-z][a-z0-9_]{0,63}"
 _INVALID_TARGET_REASON = "target is not a valid host, account or address"
 _INT_MIN = -(2**63)
@@ -365,6 +371,7 @@ class ToolRegistry:
             preapproved=name in self._preapproved,
             allowlisted=name in self._allowlisted,
         )
+        revision = self._controller.revision
         verdict = decide(request, self._controller.context(), self._scope)
         args = MappingProxyType(normalised)
         if spec.check_change is not None and verdict.decision is not Decision.DENY:
@@ -379,7 +386,16 @@ class ToolRegistry:
             if type(check) is not RuleResult:
                 verdict = Verdict(Decision.DENY, "the change check failed")
             elif not check.allowed:
-                verdict = Verdict(Decision.DENY, check.reason)
+                # Never put adapter-supplied text into the case or caller response.
+                reason = "the change check denied the call"
+                if check is MISSING_TARGET_EVIDENCE:
+                    reason = MISSING_TARGET_EVIDENCE.reason
+                elif check is STALE_UNDO:
+                    reason = STALE_UNDO.reason
+                verdict = Verdict(Decision.DENY, reason)
+        if verdict.decision is not Decision.DENY and self._controller.revision != revision:
+            reason = "the stop switch is on" if self._controller.halted else _AUTHORITY_CHANGED
+            verdict = Verdict(Decision.DENY, reason)
         approved_by = (
             approval.approver if verdict.decision is Decision.ASK and approval is not None else None
         )
@@ -517,9 +533,11 @@ class ToolRegistry:
                     "the undo plan cannot be recorded",
                 )
 
-        # The stop switch can change while the registry records the call and undo.
-        if self._controller.halted:
-            reason = "the stop switch is on"
+        # Recheck after undo preparation and recording. Never transfer an approval
+        # to a different decision or reuse it across a change of authority.
+        current = decide(request, self._controller.context(), self._scope)
+        if current.decision is not verdict.decision or self._controller.revision != revision:
+            reason = "the stop switch is on" if self._controller.halted else _AUTHORITY_CHANGED
             entry = self._case_file.append(
                 "tool_result",
                 {"tool": name, "call": call_entry.hash, "status": "denied", "reason": reason},

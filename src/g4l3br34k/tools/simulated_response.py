@@ -15,6 +15,8 @@ from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
 from g4l3br34k.core.policy import AutonomyController, Scope, normalise_target
 from g4l3br34k.core.rules import RuleResult
 from g4l3br34k.core.tools import (
+    MISSING_TARGET_EVIDENCE,
+    STALE_UNDO,
     TARGET_PATTERN,
     Param,
     ParamType,
@@ -27,7 +29,6 @@ from g4l3br34k.core.types import RiskLabel
 
 _VERSION = "1.0.0"
 _OBSERVE = "sim_observe"
-_MISSING_EVIDENCE = RuleResult(False, "R3 needs a recorded observation of this target and kind")
 _ACTIONS = {
     "host": {True: "sim_isolate_host", False: "sim_release_host"},
     "account": {True: "sim_disable_account", False: "sim_enable_account"},
@@ -105,15 +106,20 @@ def _apply_result(
     if tool not in _BY_NAME or call.data.get("risk") != RiskLabel.REVERSIBLE.value:
         return
     decision = call.data.get("decision")
-    approved_by = call.data.get("approved_by")
+    approved_by = call.data["approved_by"]
+    allowed = decision == "allow" and approved_by is None
     approved = decision == "ask" and type(approved_by) is str and bool(approved_by.strip())
-    if decision != "allow" and not approved:
+    if not (allowed or approved):
         return
     kind, active = _BY_NAME[tool]
     args = call.data["arguments"]
+    if set(args) not in ({"target"}, {"target", "if_current"}):
+        return
     try:
-        subject = SimulatedTarget(kind, args.get("target"))
+        subject = SimulatedTarget(kind, args["target"])
     except (TypeError, ValueError):
+        return
+    if args["target"] != subject.target:
         return
     prior = snapshot.get(subject)
     if prior is None or not prior.accepts(tool, args):
@@ -222,6 +228,7 @@ class ResponseSimulation:
                 or call.data.get("tool") != tool
                 or call.data.get("version") != _VERSION
                 or call.data.get("arguments_recorded") is not True
+                or "approved_by" not in call.data
                 or not isinstance(args, Mapping)
             ):
                 continue
@@ -230,6 +237,7 @@ class ResponseSimulation:
                 if (
                     call.data.get("risk") == "read"
                     and call.data.get("decision") == "allow"
+                    and call.data["approved_by"] is None
                     and record.get("found") is True
                     and type(record_id) is int
                     and len(args) == 1
@@ -250,12 +258,12 @@ class ResponseSimulation:
             try:
                 subject = SimulatedTarget(kind, args["target"])
             except ValueError:
-                return _MISSING_EVIDENCE
+                return MISSING_TARGET_EVIDENCE
             status = self._snapshot(entries).get(subject)
             if status is None:
-                return _MISSING_EVIDENCE
+                return MISSING_TARGET_EVIDENCE
             if not status.accepts(name, args):
-                return RuleResult(False, "the undo step does not match the latest change")
+                return STALE_UNDO
             return RuleResult(True, "R3 found a matching observation in this case")
 
         def undo(args: Mapping[str, Any]) -> UndoPlan:

@@ -302,9 +302,15 @@ def test_copied_result_and_untrusted_target_or_approval_are_not_evidence(
     assert not simulation.state
 
 
-@pytest.mark.parametrize("error", ["unrecorded", "counterfeit", "wrong_subject", "not_bool"])
+@pytest.mark.parametrize(
+    "error",
+    ["unrecorded", "counterfeit", "wrong_subject", "not_bool", "approver", "missing_approval"],
+)
 def test_invalid_observations_do_not_count_as_r3_evidence(case: CaseFile, error: str) -> None:
     simulation = _simulation(case)
+    metadata = {"approved_by": "reviewer" if error == "approver" else None}
+    if error == "missing_approval":
+        metadata = {}
     call = case.append(
         "tool_call",
         {
@@ -314,6 +320,7 @@ def test_invalid_observations_do_not_count_as_r3_evidence(case: CaseFile, error:
             "decision": "allow",
             "arguments": {"record_id": 1},
             "arguments_recorded": error != "unrecorded",
+            **metadata,
         },
     )
     case.append(
@@ -337,18 +344,64 @@ def test_invalid_observations_do_not_count_as_r3_evidence(case: CaseFile, error:
     assert not simulation.state
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"arguments": {"target": "ws-12", "extra": True}},
+        {"arguments": {"target": "WS-12"}},
+        {"arguments": {"target": " ws-12 "}},
+        {"arguments": {"target": "ws-12", "if_current": None}},
+        {"approved_by": "reviewer"},
+        {"approved_by": False},
+        {"approved_by": ""},
+        {"decision": "ask", "approved_by": None},
+        {"decision": "ask", "approved_by": "  "},
+        {"decision": "ask", "approved_by": 1},
+        pytest.param({}, id="missing-approval-field"),
+    ],
+)
+def test_inconsistent_change_records_cannot_project_state(
+    case: CaseFile, overrides: dict[str, Any]
+) -> None:
+    simulation = _simulation(case)
+    evidence = _observe(simulation.registry, 1)
+    metadata = {
+        "tool": "sim_isolate_host",
+        "version": "1.0.0",
+        "risk": "reversible",
+        "decision": "allow",
+        "reason": "fixture",
+        "arguments": {"target": HOST.target},
+        "arguments_recorded": True,
+        "approved_by": None,
+        **overrides,
+    }
+    if not overrides:
+        del metadata["approved_by"]
+    call = case.append("tool_call", metadata)
+    _append_synthetic_result(case, call.hash, evidence)
+    assert case.verify(expected_head=case.head) == 6
+    assert not simulation.state
+
+
 def test_denied_call_with_a_spurious_result_never_changes_state(case: CaseFile) -> None:
     simulation = _simulation(case, AutonomyLevel.OBSERVE)
     evidence = _observe(simulation.registry, 1)
     result = simulation.registry.call("sim_isolate_host", {"target": HOST.target})
     assert result.status is CallStatus.DENIED
+    _append_synthetic_result(case, result.entry_hash, evidence)
+    assert not simulation.state
+
+
+def _append_synthetic_result(case: CaseFile, call_hash: str, evidence: str) -> None:
+    """Supply consistent undo and result metadata to isolate call validation."""
     case.append(
         "undo_step",
         {
             "tool": "sim_isolate_host",
-            "call": result.entry_hash,
+            "call": call_hash,
             "undo_tool": "sim_release_host",
-            "undo_arguments": {"target": HOST.target, "if_current": result.entry_hash},
+            "undo_arguments": {"target": HOST.target, "if_current": call_hash},
         },
     )
     case.append(
@@ -356,7 +409,7 @@ def test_denied_call_with_a_spurious_result_never_changes_state(case: CaseFile) 
         {
             "tool": "sim_isolate_host",
             "status": "ok",
-            "call": result.entry_hash,
+            "call": call_hash,
             "record": {
                 "simulated": True,
                 "kind": HOST.kind,
@@ -367,6 +420,31 @@ def test_denied_call_with_a_spurious_result_never_changes_state(case: CaseFile) 
             },
         },
     )
+
+
+def test_lowered_autonomy_blocks_an_in_flight_simulated_change(
+    case: CaseFile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    simulation = ResponseSimulation(
+        case_file=case, controller=controller, scope=SCOPE, observations=EVENTS
+    )
+    _observe(simulation.registry, 1)
+    append = case.append
+
+    def lower_after_plan(kind: str, data: Mapping[str, Any]) -> Entry:
+        entry = append(kind, data)
+        if kind == "undo_step":
+            controller.lower(AutonomyLevel.PROPOSE, "fixture pause")
+        return entry
+
+    with monkeypatch.context() as patch:
+        patch.setattr(case, "append", lower_after_plan)
+        result = simulation.registry.call("sim_isolate_host", {"target": HOST.target})
+    assert result.status is CallStatus.DENIED
+    assert not simulation.state
+    retry = simulation.registry.call("sim_isolate_host", {"target": HOST.target})
+    assert retry.status is CallStatus.NEEDS_APPROVAL
     assert not simulation.state
 
 
@@ -412,6 +490,7 @@ def test_duplicate_action_preserves_prior_state_and_stale_undo_is_denied(case: C
     assert registry.call(latest["undo_tool"], latest["undo_arguments"]).status is CallStatus.OK
     stale = registry.call(old["undo_tool"], old["undo_arguments"], approval=APPROVAL)
     assert stale.status is CallStatus.DENIED
+    assert stale.reason == "the undo step does not match the latest change"
     assert simulation.state == frozenset({HOST})
 
 

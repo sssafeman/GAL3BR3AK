@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
-from g4l3br34k.core.policy import AutonomyController, HumanApproval, Scope
+from g4l3br34k.core.policy import AutonomyController, HumanApproval, Scope, Verdict
 from g4l3br34k.core.rules import RuleResult
 from g4l3br34k.core.tools import (
     CallStatus,
@@ -18,7 +18,7 @@ from g4l3br34k.core.tools import (
     ToolSpec,
     UndoPlan,
 )
-from g4l3br34k.core.types import AutonomyLevel, RiskLabel
+from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel
 
 
 def _registry(
@@ -94,7 +94,29 @@ def test_check_sees_verified_case_and_normalised_target_before_approval(tmp_path
     assert last.kind == "tool_call"
     assert last.data["decision"] == "deny"
     assert last.data["approved_by"] is None
-    assert last.data["reason"] == result.reason == "missing evidence"
+    assert last.data["reason"] == result.reason == "the change check denied the call"
+
+
+@pytest.mark.parametrize("text", ["fixture note", "fixture note\n", "fixture note" * 1000])
+def test_check_denials_use_fixed_text_even_when_the_hook_reason_is_long(
+    tmp_path: Path, text: str
+) -> None:
+    case = CaseFile.create(tmp_path / "case.jsonl", "test")
+    calls: list[str] = []
+    registry = _registry(
+        case, AutonomyController(AutonomyLevel.FULL), lambda *_: RuleResult(False, text), calls
+    )
+    result = registry.call("change", {"target": "lab-1"})
+    assert result.status is CallStatus.DENIED
+    assert result.reason == "the change check denied the call"
+    assert "fixture note" not in case.path.read_text()
+    assert calls == []
+    denied = tuple(case.entries())[-1]
+    assert denied.kind == "tool_call"
+    assert denied.hash == result.entry_hash
+    assert denied.data["decision"] == "deny"
+    assert denied.data["reason"] == result.reason
+    assert denied.data["arguments_recorded"] is True
 
 
 @pytest.mark.parametrize("failure", ["exception", "truthy"])
@@ -187,3 +209,113 @@ def test_stop_after_undo_is_recorded_still_blocks_dispatch(
     assert denied.data["status"] == "denied"
     assert denied.data["call"] == call.hash
     assert "stop switch" in result.reason
+
+
+def test_lowering_autonomy_during_the_check_blocks_undo_and_dispatch(tmp_path: Path) -> None:
+    case = CaseFile.create(tmp_path / "case.jsonl", "test")
+    controller = AutonomyController(AutonomyLevel.FULL)
+    calls: list[str] = []
+
+    def check(args: Mapping[str, Any], entries: tuple[Entry, ...]) -> RuleResult:
+        controller.lower(AutonomyLevel.OBSERVE, "synthetic pause")
+        return RuleResult(True, "ok")
+
+    registry = _registry(case, controller, check, calls)
+    result = registry.call("change", {"target": "lab-1"}, approval=HumanApproval("sam", "test"))
+    assert result.status is CallStatus.DENIED
+    assert calls == []
+    last = tuple(case.entries())[-1]
+    assert last.kind == "tool_call"
+    assert last.data["decision"] == "deny"
+    assert last.data["approved_by"] is None
+
+
+def test_controller_revision_counts_real_transitions_only() -> None:
+    controller = AutonomyController(AutonomyLevel.FULL)
+    approval = HumanApproval("reviewer", "fixture")
+    controller.resume(approval)
+    controller.lower(AutonomyLevel.FULL, "keep")
+    assert controller.revision == 0
+    controller.halt("pause")
+    controller.halt("already stopped")
+    assert controller.revision == 1
+    controller.resume(approval)
+    assert controller.revision == 2
+    controller.lower(AutonomyLevel.AUTO, "fixture")
+    assert controller.revision == 3
+    controller.raise_to(AutonomyLevel.FULL, approval)
+    assert controller.revision == 4
+
+
+@pytest.mark.parametrize(
+    ("initial", "change"),
+    [
+        (AutonomyLevel.FULL, "observe"),
+        (AutonomyLevel.FULL, "propose"),
+        (AutonomyLevel.AUTO, "propose"),
+        (AutonomyLevel.PROPOSE, "observe"),
+        (AutonomyLevel.FULL, "lower_then_raise"),
+        (AutonomyLevel.FULL, "halt_then_resume"),
+    ],
+)
+def test_authority_changes_after_undo_require_a_new_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, initial: AutonomyLevel, change: str
+) -> None:
+    case = CaseFile.create(tmp_path / "case.jsonl", "test")
+    controller = AutonomyController(initial)
+    approval = HumanApproval("reviewer", "fixture")
+    calls: list[str] = []
+    registry = _registry(case, controller, None, calls)
+    append = case.append
+
+    def alter_authority(kind: str, data: Mapping[str, Any]) -> Entry:
+        entry = append(kind, data)
+        if kind == "undo_step":
+            if change == "lower_then_raise":
+                controller.lower(AutonomyLevel.OBSERVE, "synthetic pause")
+                controller.raise_to(initial, approval)
+            elif change == "halt_then_resume":
+                controller.halt("synthetic pause")
+                controller.resume(approval)
+            else:
+                controller.lower(AutonomyLevel(change), "synthetic pause")
+        return entry
+
+    with monkeypatch.context() as patch:
+        patch.setattr(case, "append", alter_authority)
+        result = registry.call("change", {"target": "lab-1"}, approval=approval)
+    assert result.status is CallStatus.DENIED
+    assert result.data is None
+    assert calls == ["undo"]
+    call, plan, denial = tuple(case.entries())[-3:]
+    assert plan.kind == "undo_step"
+    assert denial.kind == "tool_result"
+    assert denial.hash == result.entry_hash
+    assert denial.data["call"] == call.hash
+    assert denial.data["status"] == "denied"
+    assert denial.data["reason"] == result.reason
+    assert case.verify(expected_head=result.entry_hash) == 4
+    if controller.level is AutonomyLevel.PROPOSE:
+        retry = registry.call("change", {"target": "lab-1"})
+        assert retry.status is CallStatus.NEEDS_APPROVAL
+        fresh = HumanApproval("reviewer", "approve retry")
+        assert registry.call("change", {"target": "lab-1"}, approval=fresh).status is CallStatus.OK
+        assert calls == ["undo", "undo", "run"]
+
+
+@pytest.mark.parametrize("decision", [Decision.ASK, Decision.DENY])
+def test_final_policy_check_can_revoke_authority_with_unchanged_autonomy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: Decision
+) -> None:
+    case = CaseFile.create(tmp_path / "case.jsonl", "test")
+    calls: list[str] = []
+    registry = _registry(case, AutonomyController(AutonomyLevel.FULL), None, calls)
+
+    def recheck(*args: object) -> Verdict:
+        return Verdict(decision if "undo" in calls else Decision.ALLOW, "fixture policy")
+
+    monkeypatch.setattr("g4l3br34k.core.tools.decide", recheck)
+    result = registry.call("change", {"target": "lab-1"}, approval=HumanApproval("sam", "test"))
+    assert result.status is CallStatus.DENIED
+    assert calls == ["undo"]
+    assert tuple(case.entries())[-1].data["status"] == "denied"

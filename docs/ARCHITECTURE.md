@@ -143,11 +143,23 @@ The caller cannot supply evidence or an approval in the tool arguments.
 
 A change adapter may declare a read-only `check_change` function. The registry
 passes it normalised arguments and verified case entries after the initial policy
-check. It can only deny a change. A denial takes precedence over approval. The
-registry checks the stop switch again just before calling the handler.
+check. It can only deny a change. A denial takes precedence over approval.
+The registry uses fixed messages for the predefined `MISSING_TARGET_EVIDENCE`
+and `STALE_UNDO` results. Other denials and failed checks get generic messages.
+The registry never copies a check's free text into the case or response.
+
+The controller counts transitions of the autonomy level and stop switch.
+The registry checks for a transition after the evidence check. It runs policy
+again immediately before dispatch, after recording any undo plan. A changed
+decision or transition invalidates the call, even if the old level returns.
+The registry records a denial and skips the handler. A retry goes through
+policy again and needs a new approval if policy asks for one.
 
 Only successful results with a matching call and undo record contribute to
-`simulation.state`. Each result cites its observation by case entry hash. To undo
+`simulation.state`. Stored changes require a normalised `target` and allow only
+`if_current` as an optional argument. An `allow` record must have a null
+`approved_by`. An `ask` record needs a nonblank approver to establish a change.
+Each result cites its observation by case entry hash. To undo
 a successful call, pass the recorded `undo_tool` and `undo_arguments` back through
 the registry. The `if_current` hash binds that plan to the latest successful
 change on that subject. Repeating a change preserves the prior state on undo.
