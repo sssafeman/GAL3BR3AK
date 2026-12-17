@@ -1,0 +1,4 @@
+{"timestamp":"2026-01-01T09:00:00Z","host":"DEMO-01","channel":"Security","provider":"synthetic","event_id":4624,"record_id":1,"source":"demo","fields":{"LogonType":2,"Note":"Synthetic morning sign-in"}}
+{"timestamp":"2026-01-01T09:05:00Z","host":"DEMO-01","channel":"Security","provider":"synthetic","event_id":4624,"record_id":2,"source":"demo","fields":{"LogonType":3}}
+{"timestamp":"2026-01-01T09:10:00Z","host":"DEMO-01","channel":"Security","provider":"synthetic","event_id":4634,"record_id":3,"source":"demo","fields":{"LogonType":2}}
+{"timestamp":"2026-01-01T09:15:00Z","host":"DEMO-01","channel":"Security","provider":"synthetic","event_id":4624,"record_id":4,"source":"demo","fields":{"LogonType":2}}
