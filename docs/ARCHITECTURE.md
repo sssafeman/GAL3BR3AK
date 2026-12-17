@@ -136,7 +136,7 @@ work. All packs share the core above.
 | --- | --- | --- |
 | Investigation and hunting | Replay store, Hayabusa, Chainsaw, Sigma | Cyber Defense Benchmark, ExCyTIn-Bench |
 | Response | Lab firewall, host isolation, account control | OpenSec-style scenarios |
-| Detection engineering | Sigma, pySigma | CTI-REALM |
+| Detection engineering | [Offline event rules](DETECTION.md), Sigma, pySigma | CTI-REALM |
 | Forensics and incident response | Volatility 3, Velociraptor, YARA, capa | SecRespond, Sec-ACE defense |
 | Network | Zeek, Suricata, tshark | SOCBench-style scenarios |
 | Posture | CBOMkit, cbomkit-theia, sonar-cryptography | Own scenarios against NIST IR 8547 |
