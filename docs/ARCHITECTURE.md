@@ -3,9 +3,9 @@
 This document describes the design. The risk labels, policy engine, autonomy
 controller, case file, replay store and tool registry are built. The registry
 runs two read-only replay tools: `replay_query` and `replay_coverage`. Evidence
-rules R1 and R2 are implemented in core. The MCP server and agent adapters are
-still planned. When code and this document disagree, fix one of them in the same
-pull request.
+rules R1 and R2 are implemented in core. The local MCP server supports replay
+over stdio. Agent adapters are still planned. When code and this document
+disagree, fix one of them in the same pull request.
 
 ## The idea in one paragraph
 
@@ -61,6 +61,34 @@ Benchmark results are only reported for harness mode.
    for response testing and for the arena.
 9. **Evaluation.** Benchmark adapters that run on an existing evaluation framework
    (Harbor or Inspect, decided in release 0.1). See [BENCHMARKS.md](BENCHMARKS.md).
+
+## Local replay server
+
+Run the server with an existing replay database and a new case file.
+Both parent directories must exist.
+
+```
+uv run g4l3br34k mcp --replay-db replay.sqlite3 --case-file case.jsonl --case-id demo
+```
+
+The operator chooses the paths at launch. SQLite opens the replay database
+read-only. The server creates the case file exclusively. Each request is one
+UTF-8 JSON line of at most 65,536 bytes before the line ending. Close stdin to
+stop the server.
+
+For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning),
+send the protocol version and client capabilities in each request's `params._meta`.
+Clients can start with `server/discover`, `tools/list` or `tools/call`. Clients
+using [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
+send `initialize` and then `notifications/initialized` before using tools.
+
+Only `replay_query` and `replay_coverage` are available. The server derives
+their input schemas from the adapters. It uses `ToolRegistry.call` in `observe`
+with an empty change scope. Clients cannot supply approvals or change the
+autonomy level. A local caller can bind `ReplayServer(record_query=...)` to an
+evidence recorder for the same case. The recorder receives a successful query's
+`CallOutcome` after the registry writes the result. If recording fails, the
+server withholds the result. The CLI does not yet apply R1 or R2.
 
 ## Risk labels
 

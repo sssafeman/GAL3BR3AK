@@ -11,8 +11,10 @@ comes with benchmark numbers you can reproduce.
 > **Status: release 0.1 in progress.** The risk labels, policy engine, autonomy
 > controller, case file, replay store and tool registry are built. Two read-only
 > tools query replay events and report coverage. Evidence rules R1 and R2 are
-> implemented in core but are not used by an agent workflow yet. The MCP server
-> and agent adapters are still planned. Start with [ROADMAP.md](ROADMAP.md).
+> implemented in core but are not used by an agent workflow yet. The
+> [local MCP server](docs/ARCHITECTURE.md#local-replay-server) exposes the two
+> replay tools over stdio. Agent adapters are still planned.
+> Start with [ROADMAP.md](ROADMAP.md).
 
 ## Why
 
