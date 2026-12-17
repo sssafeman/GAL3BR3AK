@@ -1,0 +1,2 @@
+{"ts":1767225600.123456,"uid":"CSyntheticOne","id.orig_h":"192.0.2.1","id.orig_p":49152,"id.resp_h":"198.51.100.2","id.resp_p":443,"proto":"tcp"}
+{"ts":1767225601,"uid":"CSyntheticTwo","id.orig_h":"2001:0DB8:0:0:0:0:0:1","id.orig_p":65535,"id.resp_h":"2001:db8::2","id.resp_p":53,"proto":"udp"}
