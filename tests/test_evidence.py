@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from g4l3br34k.core.policy import AutonomyController, Scope
 from g4l3br34k.core.tools import CallOutcome, CallStatus, ParamType
 from g4l3br34k.core.types import AutonomyLevel, RiskLabel
 from g4l3br34k.evidence import EvidenceService
-from g4l3br34k.replay import QueryResult, ReplayStore
+from g4l3br34k.replay import Coverage, QueryResult, ReplayStore
 
 MARKER = "synthetic-log-field-77"
 WINDOW = {
@@ -497,3 +498,39 @@ def test_intervening_entry_does_not_change_which_query_is_cited(
     reference = case.head
     assert verdict(service, "escalate", positive).data["allowed"] is True
     assert list(case.entries())[-1].data["record"]["citation_refs"] == (reference,)
+
+
+@pytest.mark.parametrize("tool", ["replay_query", "replay_coverage"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"host": MARKER},
+        {"channel": "security"},
+        {"start": datetime(2025, 12, 31, 23, 59, tzinfo=UTC)},
+        {"end": datetime(2026, 1, 1, 1, 1, tzinfo=UTC)},
+        {"start": datetime(2026, 1, 1)},
+    ],
+)
+def test_unrelated_coverage_never_reaches_r1(
+    service: EvidenceService,
+    case: CaseFile,
+    store: ReplayStore,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    change: dict[str, Any],
+) -> None:
+    coverage = store.coverage
+
+    def mismatched(**kwargs: Any) -> Coverage:
+        return replace(coverage(**kwargs), **change)
+
+    monkeypatch.setattr(store, "coverage", mismatched)
+    filters = {"event_ids": [999]} if tool == "replay_query" else {}
+    result = service.call(tool, {**WINDOW, **filters})
+    assert result.status is CallStatus.ERROR
+    assert result.data is None
+    opened, call, failed = case.entries()
+    assert (opened.kind, call.kind, failed.kind) == ("case_opened", "tool_call", "tool_result")
+    assert failed.data["status"] == "error"
+    assert failed.data["call"] == call.hash
+    assert MARKER not in repr(result) + case.path.read_text()

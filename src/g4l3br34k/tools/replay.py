@@ -136,8 +136,8 @@ def _query_handler(store: ReplayStore) -> Callable[[Mapping[str, Any]], ToolResu
         if type(result.truncated) is not bool:
             raise TypeError("truncated must be a bool")
 
+        coverage = _project_coverage(result.coverage, host, channel, start, end)
         events = [_project_event(event) for event in result.events]
-        coverage = _project_coverage(result.coverage)
         return ToolResult(
             data={
                 "events": events,
@@ -167,7 +167,7 @@ def _coverage_handler(store: ReplayStore) -> Callable[[Mapping[str, Any]], ToolR
             start=start,
             end=end,
         )
-        payload = _project_coverage(coverage)
+        payload = _project_coverage(coverage, host, channel, start, end)
         return ToolResult(
             data=payload,
             record={
@@ -219,9 +219,20 @@ def _project_event(event: object) -> dict[str, Any]:
     }
 
 
-def _project_coverage(coverage: object) -> dict[str, Any]:
+def _project_coverage(
+    coverage: object, host: str, channel: str, start: datetime, end: datetime
+) -> dict[str, Any]:
+    """Check the stream and UTC window before removing their identity from the result."""
     if type(coverage) is not Coverage:
         raise TypeError("coverage must be a Coverage")
+    if (
+        type(coverage.host) is not str
+        or coverage.host.lower() != host.lower()
+        or type(coverage.channel) is not str
+        or coverage.channel != channel
+        or _window(coverage.start, coverage.end) != (start, end)
+    ):
+        raise ValueError("coverage does not match the requested stream and window")
 
     status = coverage.status
     if type(status) is not str or status not in _COVERAGE_STATUSES:
