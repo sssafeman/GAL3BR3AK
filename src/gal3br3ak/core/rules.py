@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from g4l3br34k.core.types import coerce_enum
+from gal3br3ak.core.types import coerce_enum
 
 _COVERAGE_STATUSES: frozenset[str] = frozenset({"covered", "partial", "none"})
 _CITATION_REF_PATTERN = re.compile(r"[0-9a-f]{64}")

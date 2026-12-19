@@ -3,15 +3,15 @@ import sys
 
 import pytest
 
-from g4l3br34k import __version__
-from g4l3br34k.cli import main
+from gal3br3ak import __version__
+from gal3br3ak.cli import main
 
 
 def test_version_flag_prints_name_and_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == f"g4l3br34k {__version__}"
+    assert capsys.readouterr().out.strip() == f"gal3br3ak {__version__}"
 
 
 def test_no_arguments_prints_help_and_succeeds(capsys: pytest.CaptureFixture[str]) -> None:
@@ -27,10 +27,10 @@ def test_unknown_argument_fails() -> None:
 
 def test_module_entry_point_runs() -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "g4l3br34k", "--version"],
+        [sys.executable, "-m", "gal3br3ak", "--version"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode == 0
-    assert result.stdout.startswith("g4l3br34k ")
+    assert result.stdout.startswith("gal3br3ak ")

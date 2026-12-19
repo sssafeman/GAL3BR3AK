@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from g4l3br34k.core.policy import (
+from gal3br3ak.core.policy import (
     AutonomyChange,
     AutonomyController,
     CallRequest,
@@ -18,7 +18,7 @@ from g4l3br34k.core.policy import (
     decide,
     normalise_target,
 )
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel
+from gal3br3ak.core.types import AutonomyLevel, Decision, RiskLabel
 
 SCOPE = Scope.of("ws-12")
 

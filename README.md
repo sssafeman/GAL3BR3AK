@@ -1,8 +1,8 @@
-# G4L3BR34K
+# GAL3BR3AK (Galebreak)
 
-A blue-team harness for AI agents. Pronounced "Galebreak": what breaks the gale.
+A blue-team harness for AI agents.
 
-T3MP3ST hands an AI coding agent an attack arsenal. G4L3BR34K is the other side
+T3MP3ST hands an AI coding agent an attack arsenal. GAL3BR3AK is the other side
 of that idea. It gives your agent defensive tools, the working rules of a careful
 analyst, and a case file that records every step. The agent can then investigate
 and respond to attacks on systems you own. Every claim about how well it works
@@ -28,19 +28,19 @@ benchmarks show agents that:
   wrong containment action in 82.5% to 97.5% of episodes.
 
 A bigger model has not fixed this. Structure has. One study cut missed attacks from
-40.4% to 3.1% by changing how the agent works, with the same models. G4L3BR34K
+40.4% to 3.1% by changing how the agent works, with the same models. GAL3BR3AK
 builds that structure into the tools, so it applies to any agent.
 
 Sources for these numbers are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## How it works
 
-G4L3BR34K has no AI model of its own. You bring the agent: Claude Code, Codex,
+GAL3BR3AK has no AI model of its own. You bring the agent: Claude Code, Codex,
 Hermes Agent, or another agent that supports MCP (Model Context Protocol, the
-standard way to give AI agents tools). G4L3BR34K runs around it:
+standard way to give AI agents tools). GAL3BR3AK runs around it:
 
 - **Sandbox.** In harness mode the agent runs in a container. The only way it can
-  reach logs, hosts or programs is through G4L3BR34K.
+  reach logs, hosts or programs is through GAL3BR3AK.
 - **Tools.** Real defensive programs such as Hayabusa, Chainsaw, Sigma, Zeek,
   Suricata, YARA, capa, Volatility 3 and Velociraptor, plus any program you add.
   Every tool carries a risk label.
@@ -52,15 +52,15 @@ standard way to give AI agents tools). G4L3BR34K runs around it:
 - **Autonomy setting.** You decide how much the agent may do without asking.
 
 A short example. An alert says: suspicious PowerShell on laptop WS-12. The agent
-searches through G4L3BR34K and gets nothing back. G4L3BR34K adds that Sysmon
+searches through GAL3BR3AK and gets nothing back. GAL3BR3AK adds that Sysmon
 logs for WS-12 are missing for that hour, so the result is "unknown", not "clean".
-The agent wants to close the alert. G4L3BR34K refuses until the agent cites
+The agent wants to close the alert. GAL3BR3AK refuses until the agent cites
 evidence. Every step lands in the case file, and the final report links each
 conclusion to the events behind it.
 
-You can also add G4L3BR34K to your own agent as a plain MCP plugin. That is the
+You can also add GAL3BR3AK to your own agent as a plain MCP plugin. That is the
 quickest way to try it, but the agent keeps its other tools, so the rules only
-cover what goes through G4L3BR34K. Harness mode is the mode that enforces them.
+cover what goes through GAL3BR3AK. Harness mode is the mode that enforces them.
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -75,7 +75,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 At every level, changes only touch hosts you put in scope, each change is logged
 with how to undo it, the evidence rules still apply, and a stop switch halts the
-agent. G4L3BR34K may lower its own autonomy level. Only a human can raise it.
+agent. GAL3BR3AK may lower its own autonomy level. Only a human can raise it.
 
 ## What 1.0 includes
 
@@ -83,15 +83,15 @@ agent. G4L3BR34K may lower its own autonomy level. Only a human can raise it.
 - **Packs:** investigation and hunting in Windows logs, response, detection
   engineering, forensics and incident response, network, security posture
   (including post-quantum cryptography readiness), and an arena.
-- **Arena:** G4L3BR34K defends an isolated lab against T3MP3ST and against
+- **Arena:** GAL3BR3AK defends an isolated lab against T3MP3ST and against
   scripted attacks from Atomic Red Team and Caldera.
 - **Lab:** a local environment you can attack, defend and change safely.
 - **Benchmarks:** measured results on every benchmark in
-  [docs/BENCHMARKS.md](docs/BENCHMARKS.md), with and without G4L3BR34K.
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md), with and without GAL3BR3AK.
 
 ## Use it only where you are allowed to
 
-G4L3BR34K can change systems. Only point it at systems you own or have written
+GAL3BR3AK can change systems. Only point it at systems you own or have written
 permission to defend. Start in the included lab. You are responsible for what your
 agent does with it.
 
@@ -111,7 +111,7 @@ agent does with it.
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Third-party tools keep their own
-licenses. G4L3BR34K runs GPL and AGPL tools as separate programs and does not
+licenses. GAL3BR3AK runs GPL and AGPL tools as separate programs and does not
 include their code.
 
 ## Inspiration and credits

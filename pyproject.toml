@@ -1,11 +1,11 @@
 [project]
-name = "g4l3br34k"
+name = "gal3br3ak"
 version = "0.0.1"
 description = "A blue-team harness for AI agents"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-authors = [{ name = "The G4L3BR34K contributors" }]
+authors = [{ name = "The GAL3BR3AK contributors" }]
 requires-python = ">=3.12"
 dependencies = ["mcp==2.3.0"]
 classifiers = [
@@ -16,10 +16,10 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/sssafeman/g4l3br34k"
+Repository = "https://github.com/sssafeman/GAL3BR3AK"
 
 [project.scripts]
-g4l3br34k = "g4l3br34k.cli:main"
+gal3br3ak = "gal3br3ak.cli:main"
 
 [dependency-groups]
 dev = [

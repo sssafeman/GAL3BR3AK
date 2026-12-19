@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
+from gal3br3ak.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
 
 
 def test_risk_label_values_match_architecture_doc() -> None:

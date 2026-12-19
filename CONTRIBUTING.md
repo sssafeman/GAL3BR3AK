@@ -1,6 +1,6 @@
-# Contributing to G4L3BR34K
+# Contributing to GAL3BR3AK
 
-Thanks for helping. G4L3BR34K is early, so there is room to own a whole area.
+Thanks for helping. GAL3BR3AK is early, so there is room to own a whole area.
 
 ## Ways to help
 
@@ -31,7 +31,7 @@ uv sync                    # create .venv and install the locked dependencies
 uv run pytest              # tests
 uv run ruff check          # lint
 uv run ruff format --check # formatting
-uv run g4l3br34k --version # the command
+uv run gal3br3ak --version # the command
 ```
 
 CI runs the same four checks on Python 3.12, 3.13 and 3.14. Do not edit

@@ -11,13 +11,13 @@ the harbour. T3MP3ST means tempest, so the name was what stands against it.
 ## D2 License: Apache-2.0 (2026-12-04)
 
 Common for security tools, includes a patent grant, and lets anyone use, change
-and build on the project. GPL and AGPL tools stay compatible because G4L3BR34K
+and build on the project. GPL and AGPL tools stay compatible because GAL3BR3AK
 runs them as separate programs (see D6).
 
 ## D3 Bring your own agent (2026-12-04)
 
-G4L3BR34K does not contain an agent loop or a model. Agents such as Claude Code,
-Codex and Hermes Agent already do that well and keep improving. G4L3BR34K's value
+GAL3BR3AK does not contain an agent loop or a model. Agents such as Claude Code,
+Codex and Hermes Agent already do that well and keep improving. GAL3BR3AK's value
 is the sandbox, tools, rules, case file and measurement around them.
 
 ## D4 MCP is the tool interface (2026-12-04)
@@ -32,7 +32,7 @@ Volatility 3 and Inspect. The official MCP SDK has a Python version.
 ## D6 Third-party tools run as separate programs (2026-12-04)
 
 Hayabusa and MISP are AGPL-3.0. Chainsaw is GPL-3.0. Suricata and Wireshark are
-GPL-2.0. G4L3BR34K calls such tools as separate processes and never copies their
+GPL-2.0. GAL3BR3AK calls such tools as separate processes and never copies their
 code into this repository. The GNU GPL FAQ treats programs that talk through pipes,
 sockets and command-line arguments as separate programs in normal cases.
 
@@ -43,7 +43,7 @@ real people never enter the repository. Tests use public datasets or synthetic d
 
 ## D8 Default autonomy is `observe` (2026-12-04)
 
-A new user gets a read-only agent. Raising autonomy is an explicit choice. G4L3BR34K
+A new user gets a read-only agent. Raising autonomy is an explicit choice. GAL3BR3AK
 may lower its own level. Only a human can raise it.
 
 ## D9 The case file stores references, not quoted log text (2026-12-04)
@@ -57,7 +57,7 @@ T3MP3ST is the adaptive attacker. Atomic Red Team and Caldera provide a fixed
 baseline, because a weak attacker would make any defender look good. The attack
 side runs only in the isolated lab.
 
-## D11 Name: G4L3BR34K (2026-12-04). Replaces D1.
+## D11 Name: G4L3BR34K (2026-12-04). Replaces D1. Superseded by D17.
 
 Pronounced "Galebreak": what breaks the gale. The leetspeak spelling is a nod to
 T3MP3ST, the offensive harness that inspired the project. Breakwater was dropped
@@ -76,7 +76,7 @@ command. Prose uses G4L3BR34K.
 A GitHub organisation adds finer access roles and lets conduct reports reach the
 maintainers directly. The project does not need either yet. Collaborators can
 still push to a personal-account repository. Conduct reports go to GitHub until
-then. Move the repository to an organisation named `g4l3br34k` when the project
+then. Move the repository to an organisation named `gal3br3ak` when the project
 needs maintainer roles or private conduct reports. A transfer keeps the history
 and redirects old links.
 
@@ -190,6 +190,12 @@ status, tool, reason and `entry_hash`. An OK outcome also carries its data. The
 server lets case-file failures propagate. It does not return raw arguments,
 exception messages, log fields or unknown names. A modern client negotiates
 protocol version 2026-07-28.
+
+## D17 Project name: GAL3BR3AK (2026-12-19). Replaces D11.
+
+The spelling changes to GAL3BR3AK. The pronunciation stays Galebreak. The repository is `sssafeman/GAL3BR3AK`. The Python
+package, command and MCP server name are `gal3br3ak`. Update imports and
+local launch commands before using this checkout.
 
 ## Open decisions
 

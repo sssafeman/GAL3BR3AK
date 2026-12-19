@@ -12,9 +12,9 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from g4l3br34k.core.tools import Param, ParamType, ToolRegistry, ToolResult, ToolSpec
-from g4l3br34k.core.types import RiskLabel
-from g4l3br34k.replay.store import Coverage, Event, Gap, QueryResult, ReplayStore
+from gal3br3ak.core.tools import Param, ParamType, ToolRegistry, ToolResult, ToolSpec
+from gal3br3ak.core.types import RiskLabel
+from gal3br3ak.replay.store import Coverage, Event, Gap, QueryResult, ReplayStore
 
 _VERSION = "1.0.0"
 _QUERY_NAME = "replay_query"

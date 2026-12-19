@@ -18,8 +18,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from g4l3br34k.core.casefile import CaseFile, Entry
-from g4l3br34k.core.policy import (
+from gal3br3ak.core.casefile import CaseFile, Entry
+from gal3br3ak.core.policy import (
     AutonomyController,
     CallRequest,
     HumanApproval,
@@ -27,7 +27,7 @@ from g4l3br34k.core.policy import (
     decide,
     normalise_target,
 )
-from g4l3br34k.core.types import Decision, RiskLabel
+from gal3br3ak.core.types import Decision, RiskLabel
 
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 """Lower-case names for tools, parameters and case file kinds."""

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from g4l3br34k.core.casefile import (
+from gal3br3ak.core.casefile import (
     GENESIS_PREV,
     MAX_ENTRY_BYTES,
     MAX_STRING_LENGTH,

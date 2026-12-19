@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from g4l3br34k.core.casefile import CaseFile
-from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import (
+from gal3br3ak.core.casefile import CaseFile
+from gal3br3ak.core.policy import AutonomyController, Scope
+from gal3br3ak.core.tools import (
     CallOutcome,
     CallStatus,
     ParamType,
@@ -21,9 +21,9 @@ from g4l3br34k.core.tools import (
     ToolResult,
     ToolSpec,
 )
-from g4l3br34k.core.types import AutonomyLevel, RiskLabel
-from g4l3br34k.replay import Coverage, Event, QueryResult, ReplayStore, make_event_ref
-from g4l3br34k.tools import register_replay_tools
+from gal3br3ak.core.types import AutonomyLevel, RiskLabel
+from gal3br3ak.replay import Coverage, Event, QueryResult, ReplayStore, make_event_ref
+from gal3br3ak.tools import register_replay_tools
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 MARKER = "INJECT-MARKER-77"

@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from g4l3br34k.core.casefile import CaseFile
-from g4l3br34k.core.rules import (
+from gal3br3ak.core.casefile import CaseFile
+from gal3br3ak.core.rules import (
     DEFAULT_THRESHOLDS,
     AlertVerdict,
     Citation,
@@ -22,7 +22,7 @@ from g4l3br34k.core.rules import (
     r1_coverage,
     r2_verdict,
 )
-from g4l3br34k.replay import ReplayStore
+from gal3br3ak.replay import ReplayStore
 
 BASE = datetime(2026, 1, 1, 9, tzinfo=UTC)
 _UNKNOWN_STATUS = "synthetic-status-sentinel"

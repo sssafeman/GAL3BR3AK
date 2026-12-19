@@ -1,6 +1,6 @@
 """Replay store for normalised recorded telemetry."""
 
-from g4l3br34k.replay.store import (
+from gal3br3ak.replay.store import (
     Coverage,
     Event,
     Gap,

@@ -14,20 +14,20 @@ import pytest
 from mcp import Client, MCPError, StdioServerParameters
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
-from g4l3br34k import __version__
-from g4l3br34k.core.casefile import CaseFile, Entry
-from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import (
+from gal3br3ak import __version__
+from gal3br3ak.core.casefile import CaseFile, Entry
+from gal3br3ak.core.policy import AutonomyController, Scope
+from gal3br3ak.core.tools import (
     Param,
     ParamType,
     ToolRegistry,
     ToolResult,
     ToolSpec,
 )
-from g4l3br34k.core.types import RiskLabel
-from g4l3br34k.mcp import create_server, run_stdio
-from g4l3br34k.replay import ReplayStore, make_event_ref
-from g4l3br34k.tools import register_replay_tools
+from gal3br3ak.core.types import RiskLabel
+from gal3br3ak.mcp import create_server, run_stdio
+from gal3br3ak.replay import ReplayStore, make_event_ref
+from gal3br3ak.tools import register_replay_tools
 
 MARKER = "INJECT-MARKER-77"
 FIXTURE_PATH = Path(__file__).with_name("mcp_stdio_fixture.py")
@@ -225,8 +225,8 @@ def _stdio_params(case_path: Path, mode: str = "normal") -> StdioServerParameter
         args=[str(FIXTURE_PATH)],
         cwd=str(WORKTREE),
         env={
-            "G4L3BR34K_TEST_CASE": str(case_path),
-            "G4L3BR34K_TEST_MODE": mode,
+            "GAL3BR3AK_TEST_CASE": str(case_path),
+            "GAL3BR3AK_TEST_MODE": mode,
         },
     )
 
@@ -465,7 +465,7 @@ def test_server_identity_uses_package_version(
 
     server = create_server(registry)
 
-    assert server.name == "g4l3br34k"
+    assert server.name == "gal3br3ak"
     assert server.version == __version__
 
 
