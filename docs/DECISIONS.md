@@ -167,6 +167,30 @@ list still carries coverage. Coverage and an empty result are not a verdict abou
 the host. The callers cannot choose a path, database, file, query string or field
 filter. This slice adds no pagination, resource budgets or authorization features.
 
+## D16 Local MCP server is a thin stdio adapter (2026-12-08)
+
+The first runtime dependency is the official MCP Python SDK, pinned to
+`mcp==2.3.0`. The local server runs on stdio only. It adds no console script, CLI
+subcommand, environment configuration, HTTP transport or agent configuration
+file.
+
+Trusted startup builds the case file, autonomy controller, scope, replay store
+and registry, then passes the registry to `create_server` or `run_stdio`. The
+server lists only the registered tool specs and sends every call through
+`ToolRegistry.call`. It never constructs a `HumanApproval`. The registry, policy
+engine and case file remain authoritative.
+
+The server builds closed JSON Schemas from the adapter parameters for discovery.
+The low-level SDK does not validate arguments against that schema, and the server
+does not add signature coercion or a second validation path. Rejected input
+reaches the registry and comes back as a rejected outcome.
+
+Results carry one fixed text per status and safe structured content with the
+status, tool, reason and `entry_hash`. An OK outcome also carries its data. The
+server lets case-file failures propagate. It does not return raw arguments,
+exception messages, log fields or unknown names. A modern client negotiates
+protocol version 2026-07-28.
+
 ## Open decisions
 
 - Evaluation framework: Harbor or Inspect. Decide in release 0.1, after running the
