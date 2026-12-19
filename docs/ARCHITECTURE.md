@@ -9,16 +9,16 @@ in the same pull request.
 
 ## The idea in one paragraph
 
-The agent is the brain. G4L3BR34K is everything around it: the sandbox, the
-tools, the rules, the case file and the autonomy setting. G4L3BR34K never asks
+The agent is the brain. GAL3BR3AK is everything around it: the sandbox, the
+tools, the rules, the case file and the autonomy setting. GAL3BR3AK never asks
 the agent to be careful. It makes careless steps impossible or visible.
 
 ## Two ways to run it
 
 | Mode | How it works | What it guarantees |
 | --- | --- | --- |
-| Plugin mode | You add the G4L3BR34K MCP server to your own agent. | Rules apply to calls that go through G4L3BR34K. The agent keeps its own shell and tools, so it can go around them. |
-| Harness mode | G4L3BR34K starts the agent in a container. The agent's only network route is the G4L3BR34K MCP server. | Every action goes through G4L3BR34K, so every rule applies. |
+| Plugin mode | You add the GAL3BR3AK MCP server to your own agent. | Rules apply to calls that go through GAL3BR3AK. The agent keeps its own shell and tools, so it can go around them. |
+| Harness mode | GAL3BR3AK starts the agent in a container. The agent's only network route is the GAL3BR3AK MCP server. | Every action goes through GAL3BR3AK, so every rule applies. |
 
 Benchmark results are only reported for harness mode.
 
@@ -46,7 +46,7 @@ checks every value.
             you (CLI, config, approvals, stop switch)
                               |
    +--------------------------v---------------------------+
-   |                      G4L3BR34K                       |
+   |                      GAL3BR3AK                       |
    |                                                       |
    |  agent adapters ---> MCP server ---> policy engine    |
    |  (Claude Code,          |                 |           |
@@ -110,7 +110,7 @@ Rules that apply at every level:
 - Evidence rules still apply. Full autonomy removes the human approval step. It
   does not remove the need for evidence.
 - A stop switch halts the agent and blocks new actions immediately.
-- G4L3BR34K may lower its own autonomy level, for example after a rule violation.
+- GAL3BR3AK may lower its own autonomy level, for example after a rule violation.
   Only a human can raise it.
 
 ## Evidence rules
@@ -167,7 +167,7 @@ work. All packs share the core above.
 Directories appear as their first code lands.
 
 ```
-src/g4l3br34k/
+src/gal3br3ak/
   core/         policy engine, evidence rules, case file, scope, autonomy
   replay/       replay store for recorded telemetry
   mcp/          MCP server

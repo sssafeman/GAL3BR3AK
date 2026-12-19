@@ -14,7 +14,7 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
+from gal3br3ak.core.types import AutonomyLevel, Decision, RiskLabel, coerce_enum
 
 
 def normalise_target(target: str) -> str:

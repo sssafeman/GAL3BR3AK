@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from g4l3br34k.replay import (
+from gal3br3ak.replay import (
     Coverage,
     ReplayStore,
     make_event_ref,

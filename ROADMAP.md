@@ -20,7 +20,7 @@ There are no dates. A release is done when its exit criteria are met and verifie
 
 Exit criteria:
 
-- The Cyber Defense Benchmark sample runs end to end, with and without G4L3BR34K,
+- The Cyber Defense Benchmark sample runs end to end, with and without GAL3BR3AK,
   for at least one agent.
 - Tests prove the case file rejects edits and that R1 and R2 block what they should.
 
@@ -50,7 +50,7 @@ Exit criteria:
 
 Exit criteria:
 
-- A published baseline table: each agent with and without G4L3BR34K, three seeds,
+- A published baseline table: each agent with and without GAL3BR3AK, three seeds,
   cost and spend caps stated.
 
 ## 0.4 Packs

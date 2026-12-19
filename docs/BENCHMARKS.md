@@ -1,6 +1,6 @@
 # Benchmarks
 
-G4L3BR34K exists to make agents measurably better at defensive work. This file
+GAL3BR3AK exists to make agents measurably better at defensive work. This file
 lists what we measure against and the rules for measuring.
 
 All facts below were checked on 2026-12-04. Check again before you depend on them,
@@ -9,7 +9,7 @@ because licenses and access terms change.
 ## Measurement rules
 
 1. Compare like with like. Same agent, same model, same budget, with and without
-   G4L3BR34K. Report both numbers.
+   GAL3BR3AK. Report both numbers.
 2. Run at least three seeds and report the spread, not only the best run.
 3. Report cost and time next to every score.
 4. Never tune prompts, playbooks or rules on the test split. Keep a held-out set.
@@ -31,7 +31,7 @@ because licenses and access terms change.
 | Benchmark | What it tests | Access and license | Notes |
 | --- | --- | --- | --- |
 | [Cyber Defense Benchmark](https://github.com/simbianai/cyber_defense_benchmark) (Simbian) | Hunting for attacks in raw Windows event logs, without alerts | Harness MIT. A sample ships with the repository. The full dataset is distributed separately. | Paper [arXiv 2604.19533](https://arxiv.org/abs/2604.19533). Public leaderboard on simbian.ai. Sigma leakage, see rule 6. |
-| [ExCyTIn-Bench](https://github.com/microsoft/SecRL) (Microsoft) | Multi-step threat investigation over cloud security logs | MIT. Data on [Hugging Face](https://huggingface.co/datasets/anandmudgerikar/excytin-bench), served from MySQL in Docker. | Paper [arXiv 2507.14201](https://arxiv.org/abs/2507.14201). Different log type, which tests whether G4L3BR34K is tuned to one dataset. |
+| [ExCyTIn-Bench](https://github.com/microsoft/SecRL) (Microsoft) | Multi-step threat investigation over cloud security logs | MIT. Data on [Hugging Face](https://huggingface.co/datasets/anandmudgerikar/excytin-bench), served from MySQL in Docker. | Paper [arXiv 2507.14201](https://arxiv.org/abs/2507.14201). Different log type, which tests whether GAL3BR3AK is tuned to one dataset. |
 
 ### Response
 

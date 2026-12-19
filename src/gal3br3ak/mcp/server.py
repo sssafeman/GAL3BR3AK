@@ -23,8 +23,8 @@ from mcp.types import (
     Tool,
 )
 
-from g4l3br34k import __version__
-from g4l3br34k.core.tools import (
+from gal3br3ak import __version__
+from gal3br3ak.core.tools import (
     CallOutcome,
     CallStatus,
     Param,
@@ -51,7 +51,7 @@ def create_server(registry: ToolRegistry) -> Server:
     if type(registry) is not ToolRegistry:
         raise TypeError("registry must be a ToolRegistry")
     return Server(
-        "g4l3br34k",
+        "gal3br3ak",
         version=__version__,
         on_list_tools=_list_tools_handler(registry),
         on_call_tool=_call_tool_handler(registry),

@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from g4l3br34k.core.casefile import CaseFile, Entry, TamperError
-from g4l3br34k.core.policy import AutonomyController, HumanApproval, Scope, Verdict
-from g4l3br34k.core.tools import (
+from gal3br3ak.core.casefile import CaseFile, Entry, TamperError
+from gal3br3ak.core.policy import AutonomyController, HumanApproval, Scope, Verdict
+from gal3br3ak.core.tools import (
     CallOutcome,
     CallStatus,
     Param,
@@ -22,7 +22,7 @@ from g4l3br34k.core.tools import (
     ToolSpec,
     UndoPlan,
 )
-from g4l3br34k.core.types import AutonomyLevel, Decision, RiskLabel
+from gal3br3ak.core.types import AutonomyLevel, Decision, RiskLabel
 
 TARGET_PARAM = Param("target", ParamType.STRING, "Target host")
 
@@ -1502,7 +1502,7 @@ def test_unexpected_policy_decision_does_not_run_the_tool(
         return verdict
 
     registry.register(_spec(name="guarded", handler=handler))
-    monkeypatch.setattr("g4l3br34k.core.tools.decide", unexpected)
+    monkeypatch.setattr("gal3br3ak.core.tools.decide", unexpected)
     outcome = registry.call("guarded", {})
 
     assert outcome.status is CallStatus.DENIED
@@ -1705,7 +1705,7 @@ def test_target_normalisation_failure_is_rejected(
             target_param="host",
         )
     )
-    monkeypatch.setattr("g4l3br34k.core.tools.normalise_target", fail)
+    monkeypatch.setattr("gal3br3ak.core.tools.normalise_target", fail)
     outcome = registry.call("isolate", {"host": "ws-12"})
 
     assert outcome.status is CallStatus.REJECTED

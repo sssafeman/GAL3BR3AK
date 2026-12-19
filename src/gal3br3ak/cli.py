@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
-from g4l3br34k import __version__
+from gal3br3ak import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="g4l3br34k",
-        description="G4L3BR34K: a blue-team harness for AI agents.",
+        prog="gal3br3ak",
+        description="GAL3BR3AK: a blue-team harness for AI agents.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser

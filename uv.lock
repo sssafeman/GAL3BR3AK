@@ -215,7 +215,7 @@ wheels = [
 ]
 
 [[package]]
-name = "g4l3br34k"
+name = "gal3br3ak"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [

@@ -1,12 +1,12 @@
 """Test-only stdio entry point for the local MCP server.
 
 The fixture builds synthetic telemetry in memory, creates a case file at the
-path in G4L3BR34K_TEST_CASE, builds the trusted wiring, registers the replay
+path in GAL3BR3AK_TEST_CASE, builds the trusted wiring, registers the replay
 tools, and serves the registry over stdin and stdout.
 
 Environment variables:
-    G4L3BR34K_TEST_CASE: required path for the case file.
-    G4L3BR34K_TEST_MODE: normal (default), halted or closed-store.
+    GAL3BR3AK_TEST_CASE: required path for the case file.
+    GAL3BR3AK_TEST_MODE: normal (default), halted or closed-store.
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from g4l3br34k.core.casefile import CaseFile
-from g4l3br34k.core.policy import AutonomyController, Scope
-from g4l3br34k.core.tools import ToolRegistry
-from g4l3br34k.mcp import run_stdio
-from g4l3br34k.replay import ReplayStore
-from g4l3br34k.tools import register_replay_tools
+from gal3br3ak.core.casefile import CaseFile
+from gal3br3ak.core.policy import AutonomyController, Scope
+from gal3br3ak.core.tools import ToolRegistry
+from gal3br3ak.mcp import run_stdio
+from gal3br3ak.replay import ReplayStore
+from gal3br3ak.tools import register_replay_tools
 
 MARKER = "INJECT-MARKER-77"
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -58,17 +58,17 @@ def _events() -> list[dict[str, Any]]:
 
 def _case_path() -> Path:
     """Read the required case-file path from the environment."""
-    value = os.environ.get("G4L3BR34K_TEST_CASE")
+    value = os.environ.get("GAL3BR3AK_TEST_CASE")
     if value is None or not value:
-        raise RuntimeError("G4L3BR34K_TEST_CASE is required")
+        raise RuntimeError("GAL3BR3AK_TEST_CASE is required")
     return Path(value)
 
 
 def _mode() -> str:
     """Read the fixture mode from the environment."""
-    value = os.environ.get("G4L3BR34K_TEST_MODE", "normal")
+    value = os.environ.get("GAL3BR3AK_TEST_MODE", "normal")
     if value not in ("normal", "halted", "closed-store"):
-        raise RuntimeError("G4L3BR34K_TEST_MODE is invalid")
+        raise RuntimeError("GAL3BR3AK_TEST_MODE is invalid")
     return value
 
 
