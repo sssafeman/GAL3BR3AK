@@ -7,7 +7,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "The GAL3BR3AK contributors" }]
 requires-python = ">=3.12"
-dependencies = ["mcp==2.3.0"]
+dependencies = ["mcp==2.4.0"]
 classifiers = [
     "Development Status :: 1 - Planning",
     "Intended Audience :: Information Technology",
